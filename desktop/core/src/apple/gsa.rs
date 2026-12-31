@@ -397,7 +397,16 @@ impl Client {
 
     pub async fn sign_in_with_caller(&mut self, apple_id: &str, password: &str, caller: CodeCaller) -> Result<Outcome> {
         loop {
-            match self.sign_in_once(apple_id, password, caller).await {
+            let server = self.anisette.source().clone();
+            let anisette = match self.anisette.headers().await {
+                Ok(headers) => headers,
+                // No server answered, so the next sign-in starts here again and not at the last one.
+                Err(e) => {
+                    self.anisette.pin_source(server);
+                    return Err(e);
+                }
+            };
+            match self.sign_in_once(apple_id, password, caller, anisette).await {
                 Err(Error::Apple { code: -80045, .. }) | Err(Error::Apple { code: -80046, .. }) if self.anisette.rotate() => continue,
                 // -22411 at the password step, before any code was asked for: Apple turned this
                 // anisette identity away (SideStore and iloader users see it on servers Apple has
@@ -413,8 +422,8 @@ impl Client {
         apple_id: &str,
         password: &str,
         caller: CodeCaller,
+        anisette: Anisette,
     ) -> Result<Outcome> {
-        let anisette = self.anisette.headers().await?;
         let (session, st) = self.srp_sign_in(apple_id, password, &anisette).await?;
         tracing::info!("sign-in answered hsc {} au {:?}", st.hsc, st.au);
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
@@ -1383,6 +1392,8 @@ mod rate_limit_regressions {
                         }
                         match (method, path) {
                             ("GET", "/anisette/v3/client_info") => (200, "application/json", br#"{"client_info":"test","user_agent":"test"}"#.to_vec()),
+                            // Hands out no headers. Any other server path does not answer at all.
+                            ("GET", "/no-headers/v3/client_info") => (200, "application/json", br#"{"client_info":"test","user_agent":"test"}"#.to_vec()),
                             ("POST", "/anisette/v3/get_headers") => (
                                 200,
                                 "application/json",
@@ -1677,6 +1688,77 @@ mod rate_limit_regressions {
         let mut provider = Provider::new(Source::Remote { url });
         provider.set_test_fallbacks(Vec::new());
         (Client::with_endpoints(provider, Endpoints::local(&mock.base_url)).unwrap(), path)
+    }
+
+    /// A client on the first of these servers, each with an identity saved, that may move to the rest.
+    fn client_on_servers(mock: &MockGsa, servers: &[&str]) -> Client {
+        let urls: Vec<String> = servers.iter().map(|s| format!("{}/{s}", mock.base_url)).collect();
+        for url in &urls {
+            crate::apple::anisette::remote::save_test_identity(url, Some(crate::apple::anisette::REMOTE_SERIAL));
+        }
+        let mut provider = Provider::new(Source::Remote { url: urls[0].clone() });
+        provider.set_test_fallbacks(urls);
+        Client::with_endpoints(provider, Endpoints::local(&mock.base_url)).unwrap()
+    }
+
+    #[test]
+    fn a_renewal_does_not_move_to_another_server_when_its_own_gives_no_headers() {
+        let (_home_guard, _dir) = crate::paths::test_home();
+        run_in_vault(async {
+            let mock = start_mock_gsa(MockBehavior { apptokens_ec: -22406, ..Default::default() }).await;
+            seed_expired_session_with_kept_password();
+            let mut signer = Signer::for_test(client_on_servers(&mock, &["no-headers", "anisette"])).unwrap();
+
+            assert!(signer.token().await.is_err());
+            let counts = mock.counts.lock().unwrap().clone();
+            assert_eq!((counts.apptokens, counts.srp_init, counts.total_codes_sent()), (0, 0, 0), "app tokens, sign-ins, codes");
+        });
+    }
+
+    #[test]
+    fn a_sign_in_moves_to_the_next_server_and_checks_the_code_there() {
+        let (_home_guard, _dir) = crate::paths::test_home();
+        run_in_vault(async {
+            let mock = start_mock_gsa(MockBehavior { apple_after_code: true, ..Default::default() }).await;
+            let mut signer = Signer::for_test(client_on_servers(&mock, &["no-headers", "anisette"])).unwrap();
+
+            let pending = signer.sign_in("person@example.com", "correct-horse-battery", true).await.unwrap().expect("needs code");
+            let used = Some(Source::Remote { url: format!("{}/anisette", mock.base_url) });
+            assert_eq!(pending.anisette, used);
+            signer.finish_sign_in(pending, "654321").await.unwrap();
+            assert_eq!(signer.account.anisette, used);
+            assert_eq!(mock.counts.lock().unwrap().total_codes_sent(), 1);
+        });
+    }
+
+    #[test]
+    fn a_sign_in_no_server_answered_starts_at_the_same_server_next_time() {
+        let (_home_guard, _dir) = crate::paths::test_home();
+        run_in_vault(async {
+            let mock = start_mock_gsa(MockBehavior::default()).await;
+            let mut client = client_on_servers(&mock, &["no-headers", "gone"]);
+            client.anisette.replace_outdated_identity(true);
+            let server = client.anisette.source().clone();
+
+            assert!(client.sign_in("person@example.com", "correct-horse-battery").await.is_err());
+            assert_eq!(client.anisette.source(), &server);
+            assert_eq!(mock.counts.lock().unwrap().srp_init, 0);
+        });
+    }
+
+    #[test]
+    fn a_server_apple_refused_is_not_used_again_when_the_others_fail() {
+        let (_home_guard, _dir) = crate::paths::test_home();
+        run_in_vault(async {
+            let mock = start_mock_gsa(MockBehavior { srp_init_ec: -80045, ..Default::default() }).await;
+            let mut client = client_on_servers(&mock, &["anisette", "no-headers", "gone"]);
+            client.anisette.replace_outdated_identity(true);
+
+            for _ in 0..2 {
+                assert!(client.sign_in("person@example.com", "correct-horse-battery").await.is_err());
+                assert_eq!(mock.counts.lock().unwrap().srp_init, 1);
+            }
+        });
     }
 
     #[test]

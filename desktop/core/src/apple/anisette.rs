@@ -143,9 +143,10 @@ impl Provider {
 
     pub fn source(&self) -> &Source { &self.source }
 
-    /// Whether `headers` may trade a saved identity provisioned without a serial number for a new
-    /// one. Only for a sign-in the person started: to Apple the new identity is another Mac, so it
-    /// asks for a code again, and a session opened as the old one still works until it expires.
+    /// Whether `headers` may leave a saved identity: for a new one when it was provisioned without a
+    /// serial number, or for another server when its own fails. Only for a sign-in the person
+    /// started: to Apple the new identity is another Mac, so it asks for a code again, and a session
+    /// opened as the old one still works until it expires.
     pub fn replace_outdated_identity(&mut self, allowed: bool) {
         self.replace_outdated = allowed;
         if allowed && self.identity_outdated() {
@@ -260,7 +261,7 @@ impl Provider {
                             client.lookup_url = Some(lookup_url.clone());
                         }
                         let headers = client.headers(self.replace_outdated).await;
-                        if headers.is_ok() {
+                        if headers.is_ok() || client.provisioned() {
                             self.remote = Some(client);
                         }
                         headers
@@ -272,6 +273,9 @@ impl Provider {
                 Ok(map) => break map,
                 Err(e) => {
                     tracing::warn!("{e}");
+                    if !self.replace_outdated && self.remote.as_ref().is_some_and(remote::Client::provisioned) {
+                        return Err(e);
+                    }
                     failed.push(current_url);
                     if !self.rotate() || failed.len() > self.fallbacks.len() {
                         if failed.len() == 1 {
@@ -307,6 +311,13 @@ pub mod remote {
     //! `POST /v3/get_headers` with the identifier and the provisioned `adi.pb`.
     use super::*;
     use futures_util::{SinkExt, StreamExt};
+
+    /// How long the provisioning WebSocket may stay silent, as long as the HTTP requests may take.
+    const SOCKET_WAIT: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+
+    async fn in_time<T>(answer: impl Future<Output = T>) -> Result<T> {
+        tokio::time::timeout(SOCKET_WAIT, answer).await.map_err(|_| Error::msg("the anisette server did not answer the provisioning session in time"))
+    }
 
     #[derive(Deserialize)]
     struct ClientInfo {
@@ -466,7 +477,7 @@ pub mod remote {
             let start = urls.get("midStartProvisioning").and_then(|u| u.as_string()).ok_or_else(|| Error::msg("no midStartProvisioning"))?.to_string();
             let finish = urls.get("midFinishProvisioning").and_then(|u| u.as_string()).ok_or_else(|| Error::msg("no midFinishProvisioning"))?.to_string();
             let ws_url = format!("{}/v3/provisioning_session", self.url).replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-            let (mut ws, _) = tokio_tungstenite::connect_async_tls_with_config(&ws_url, None, false, Some(ws_connector())).await.map_err(|e| Error::msg(format!("anisette provisioning: {e}")))?;
+            let (mut ws, _) = in_time(tokio_tungstenite::connect_async_tls_with_config(&ws_url, None, false, Some(ws_connector()))).await?.map_err(|e| Error::msg(format!("anisette provisioning: {e}")))?;
             // Anisette v3 servers emit specific failure variants (`StartProvisioningError`,
             // `EndProvisioningError`, `InvalidIdentifier`, `Timeout`, `Error`), so parse the
             // envelope rather than a closed enum and surface every failure cleanly.
@@ -479,7 +490,7 @@ pub mod remote {
             }
             let b64 = base64::engine::general_purpose::STANDARD;
             loop {
-                let Some(msg) = ws.next().await else { return Err(Error::msg("the anisette server closed the provisioning session")) };
+                let Some(msg) = in_time(ws.next()).await? else { return Err(Error::msg("the anisette server closed the provisioning session")) };
                 let msg = msg.map_err(|e| Error::msg(format!("anisette provisioning: {e}")))?;
                 let text = match msg {
                     tokio_tungstenite::tungstenite::Message::Text(t) => t.to_string(),
@@ -529,7 +540,9 @@ pub mod remote {
             }
         }
 
-        pub(super) fn outdated(&self) -> bool { self.state.adi_pb.is_some() && self.state.serial.as_deref() != Some(REMOTE_SERIAL) }
+        pub(super) fn provisioned(&self) -> bool { self.state.adi_pb.is_some() }
+
+        pub(super) fn outdated(&self) -> bool { self.provisioned() && self.state.serial.as_deref() != Some(REMOTE_SERIAL) }
 
         /// The saved identity is only overwritten once the new one is provisioned, so a server that
         /// fails on the way leaves the old one in place.
@@ -765,6 +778,7 @@ mod tests {
         provisioning_server_with_error(provisions, None).await
     }
 
+    /// `ws_error` answers the identifier; an empty one says nothing and keeps the session open.
     async fn provisioning_server_with_error(
         provisions: bool,
         ws_error: Option<&'static str>,
@@ -791,6 +805,9 @@ mod tests {
                         ws.send(Message::Text(r#"{"result":"GiveIdentifier"}"#.into())).await.unwrap();
                         ws.next().await.unwrap().unwrap();
                         if let Some(err_json) = ws_error {
+                            if err_json.is_empty() {
+                                std::future::pending::<()>().await;
+                            }
                             ws.send(Message::Text(err_json.into())).await.unwrap();
                             let _ = ws.close(None).await;
                             return;
@@ -967,6 +984,21 @@ mod tests {
             assert_eq!(headers.get("X-Apple-I-MD-M"), Some("mid-1"));
             assert_eq!(headers.get("X-Apple-I-MD"), Some("otp-1"));
             assert_eq!(headers.get("X-Apple-I-SRL-NO"), Some(REMOTE_SERIAL));
+            assert_eq!(p.source(), &Source::Remote { url: working });
+        });
+    }
+
+    #[test]
+    fn a_silent_provisioning_session_moves_to_the_next_server() {
+        let (_home_guard, _dir) = crate::paths::test_home();
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let (silent, _) = provisioning_server_with_error(true, Some("")).await;
+            let (working, _) = provisioning_server(true).await;
+            let mut p = Provider::new(Source::Remote { url: silent.clone() });
+            p.fallbacks = vec![silent, working.clone()];
+            p.lookup_url = Some(format!("{working}/lookup"));
+
+            tokio::time::timeout(std::time::Duration::from_secs(10), p.headers()).await.expect("waited for the silent server").unwrap();
             assert_eq!(p.source(), &Source::Remote { url: working });
         });
     }

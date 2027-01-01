@@ -44,6 +44,21 @@ final class InstalledAppFreshnessTests: XCTestCase {
         }
     }
 
+    func testLocalLookupNeverSearchesAppStore() async throws {
+        let apps = InstalledApps(cacheFile: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        apps.phone = { nil }
+        apps.hasIcon = { _ in nil }
+        apps.search = { _ in
+            XCTFail("Local lookup must not send app names to the App Store")
+            return []
+        }
+        let named = await apps.findResult(name: "Unlisted Fixture", purpose: nil, allowStoreSearch: false)
+        XCTAssertTrue(named.text.contains("Home Screen search"))
+        XCTAssertFalse(named.text.contains("no app named"))
+        let purpose = await apps.findResult(name: nil, purpose: "synthetic purpose", allowStoreSearch: false)
+        XCTAssertTrue(purpose.isError)
+    }
+
     private func withSearch(delay: TimeInterval = 301, _ body: (InstalledApps) async throws -> Void) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -2,6 +2,36 @@ import XCTest
 @testable import PokiCore
 
 final class MemoryImportNoteLimitTests: XCTestCase {
+    func testFullLengthOwnerMemorySurvivesStorageAndTaskBrief() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("memory.json")
+        let store = SkillStore(url: url)
+        XCTAssertEqual(SkillStore.maxNoteLength, 5_000)
+        let text = String(repeating: "a", count: 4_996) + " END"
+        let note = try XCTUnwrap(store.remember(text, by: SkillStore.owner, locked: true))
+        XCTAssertEqual(note.text, text)
+        let reopened = SkillStore(url: url)
+        XCTAssertEqual(reopened.notes.first?.text, text)
+        let brief = reopened.taskBrief(for: "Open Calculator", apps: [])
+        XCTAssertTrue(brief.text.contains(text))
+        XCTAssertTrue(brief.notes.contains(where: { $0.id == note.id }))
+        let replacement = String(repeating: "b", count: 5_000)
+        reopened.editNote(note.id, text: replacement)
+        XCTAssertEqual(SkillStore(url: url).notes.first?.text, replacement)
+    }
+
+    func testLongAppMemoriesKeepPromptBounded() {
+        let store = SkillStore(url: nil)
+        for i in 0..<8 {
+            store.remember(String(repeating: "x", count: 4_996) + " \(i)", by: SkillStore.owner, app: "com.example.app", locked: true)
+        }
+        let brief = store.appMemoryBrief(for: "com.example.app")
+        XCTAssertFalse(brief.notes.isEmpty)
+        XCTAssertLessThanOrEqual(brief.text.count, SkillStore.maxBriefLength)
+        XCTAssertTrue(brief.notes.allSatisfy { brief.text.contains($0.text) })
+    }
+
     func testImportNormalizesStoredLinesBeforeDeduplicationAndReload() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

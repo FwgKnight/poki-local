@@ -826,7 +826,7 @@ final class ChatModel {
         waitingForSplitView = false
         if kind == .poki { Haptics.sent() }
         let provider = ModelKeys.selectedProvider
-        let key = ModelKeys.key(provider)
+        let key = LocalChatRoute.active ? nil : ModelKeys.key(provider)
         let available = provider.signsIn ? ChatGPTAccount.signedIn : key != nil || provider == .custom && ModelKeys.hasUsableKey
         guard provider.wired, available else {
             add(.poki(provider.signsIn ? AppLocalization.text(LocalizedStringResource("Sign in to ChatGPT first. Open Settings, then Models."))
@@ -839,7 +839,7 @@ final class ChatModel {
             && replyingTo == nil && continuation == nil && countedScroll == nil && thumbnails.isEmpty && documents.isEmpty && lastImages.isEmpty
             && !Self.direct ? QuickRequest.match(text) : nil
         // The first message names the chat: a few words from the chat's own model, in the background.
-        if quickRequest == nil, kind == .poki, !again, entries.filter({ if case .you = $0.kind { return true }; return false }).count == 1,
+        if !LocalChatRoute.active, quickRequest == nil, kind == .poki, !again, entries.filter({ if case .you = $0.kind { return true }; return false }).count == 1,
            let piModel = provider.piModel(model) {
             let id = sessionID
             let store = self.store
@@ -1045,8 +1045,8 @@ final class ChatModel {
         offeredMemories = context.notes
         // Connectors: the accounts used automatically and those the message mentions with @.
         let mentioned = ConnectorTools.mentioned(in: prepared.message)
-        await ConnectorTools.prepare(mentioned)
-        loop.connectorTools = splitSession != nil ? [] : ConnectorTools.tools(mentioned: mentioned) { [weak self] connector, summary, always in
+        if !LocalChatRoute.active { await ConnectorTools.prepare(mentioned) }
+        loop.connectorTools = splitSession != nil || LocalChatRoute.active ? [] : ConnectorTools.tools(mentioned: mentioned) { [weak self] connector, summary, always in
             await self?.app.clearConnectorStep(connector: connector, summary: summary, always: always) ?? false
         }
         let instructions = [context.text, restoredContext, prepared.continuation,

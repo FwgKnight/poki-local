@@ -68,7 +68,7 @@ struct LocalProviderDetail: View {
                 .settingsHeader()
             } footer: {
                 Group {
-                    Text("Local models can be used for decisions and for Senses, which reads the screen and checks privacy on this iPhone.")
+                    Text("Downloaded Qwen models can also be used for experimental local Chat. Local chat uses text and accessibility results; images are not interpreted by Qwen.")
                 }
                 .settingsFooter()
             }

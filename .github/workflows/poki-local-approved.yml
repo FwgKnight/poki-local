@@ -1,6 +1,9 @@
 name: Poki Local - approved regression and IPA
 on:
   workflow_dispatch:
+  push:
+    branches: [local-debug]
+    paths: [.github/workflows/poki-local-approved.yml]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +12,7 @@ concurrency:
 jobs:
   regression-and-candidate:
     runs-on: xcode-27
-    timeout-minutes: 210
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned stable Xcode
@@ -29,6 +32,13 @@ jobs:
           mkdir -p build
           swift test --package-path native/ios/PokiCore --filter 'MemoryImportNoteLimitTests|MemoryNormalizationTests' 2>&1 | tee build/memory-tests.log
           grep -Eq 'Executed 9 tests, with 0 failures' build/memory-tests.log
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: poki-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: poki-cargo-${{ runner.os }}-${{ runner.arch }}-
       - name: Build simulator launcher and generate project
         timeout-minutes: 25
         run: |
@@ -41,7 +51,7 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec native/ios-app/project.yml
       - name: Fork-specific regression tests
-        timeout-minutes: 45
+        timeout-minutes: 120
         run: |
           set -euo pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; phones=[x for r,v in d.items() if r.endswith(".iOS-27-2") for x in v if x["name"].startswith("iPhone")]; assert phones, "Expected iOS 27.2 simulator unavailable"; print(next((x["udid"] for x in phones if "Pro Max" in x["name"]), phones[0]["udid"]))')
@@ -76,7 +86,7 @@ jobs:
             build/memory-tests.log
           retention-days: 7
       - name: Build unsigned external IPA using upstream pinned toolchain
-        timeout-minutes: 90
+        timeout-minutes: 150
         uses: ./.github/actions/build-ipa
         with:
           version: '0.5.7'

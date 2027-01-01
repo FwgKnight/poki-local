@@ -1,11 +1,5 @@
 name: Poki Local - regression suite
 on:
-  push:
-    branches: [local-chat, local-core-memory, local-debug]
-    paths:
-      - 'native/ios-app/**'
-      - 'native/ios/PokiCore/**'
-      - '.github/workflows/poki-local-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read

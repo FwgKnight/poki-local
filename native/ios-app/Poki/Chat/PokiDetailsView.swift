@@ -54,6 +54,15 @@ struct PokiDetailsView: View {
                         SettingsRow(title: "Memory", symbol: "bookmark", value: "\(isSample ? 10 : RoutineStore.shared.notes.count + RoutineStore.shared.usableSkills.count)")
                     }
                     .accessibilityIdentifier("moreSettings.memory")
+                    NavigationLink {
+                        AppRoutineDirectory { bundle, skill in
+                            dismiss()
+                            chat.runAppRoutine(bundle: bundle, name: skill)
+                        }.settingsPage()
+                    } label: {
+                        SettingsRow(title: "Apps & Routines", symbol: "square.grid.2x2")
+                    }
+                    .accessibilityIdentifier("details.appRoutines")
                 }
 
                 if !isSample {

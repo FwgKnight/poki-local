@@ -441,7 +441,7 @@ final class PiLoop {
         self.requestOptions = requestOptions
         let gate = self.gate
         let terminalBox = self.terminalBox
-        let endpoint = provider == .custom ? CustomEndpointClient(for: model, sessionID: sessionID) : nil
+        let endpoint = provider == .custom && model.provider != LocalChatRoute.provider ? CustomEndpointClient(for: model, sessionID: sessionID) : nil
         self.endpoint = endpoint
         let diagnosticClientBox = self.diagnosticClientBox
         let stall = self.stall
@@ -543,6 +543,16 @@ final class PiLoop {
                     messages.append(.system(SystemMessage(content: .text(""), toolsRemoved: [ToolReference(name: "screen_history")])))
                 }
                 messages = Self.withoutRevokedPersonalContext(messages, offered: SensesContext.offeredNow)
+                if model.provider == LocalChatRoute.provider {
+                    guard let choice = LocalChatRoute.choiceID(model.id) else { throw LocalMLXChatTransport.Failure.unavailable }
+                    var local = options
+                    local.apiKey = "local-only"
+                    local.httpClient = LocalMLXChatTransport(choice: choice)
+                    local.maxRetries = 0
+                    local.sessionId = nil
+                    return try streamSimple(model: model, context: Context(messages: messages), options: local)
+                }
+                guard !LocalChatRoute.active else { throw LocalMLXChatTransport.Failure.unavailable }
                 var options = Self.routerFlashOptions(options, provider: provider, id: model.id)
                 options = Self.openAITerraOffOptions(options, provider: provider, model: model, thinkingLevel: effectiveThinkingLevel)
                 options.headers = Self.openRouterSessionHeaders(provider: provider, sessionID: sessionID, headers: options.headers)

@@ -46,6 +46,8 @@ struct ComposerTaskSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage("pokiLocal.debugTrace") private var diagnosticMode = false
+    @State private var showingDiagnostics = false
     @State private var contentHeight: CGFloat?
     @State private var modelVersion = ModelKeys.saved
     @ScaledMetric(relativeTo: .body) private var approvalIconSize = 22.0
@@ -58,6 +60,7 @@ struct ComposerTaskSettings: View {
             List {
                 modelOptions
                 approvalOptions
+                diagnosticOptions
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 ceil(geometry.contentSize.height + geometry.contentInsets.top)
@@ -77,8 +80,23 @@ struct ComposerTaskSettings: View {
         }
         .presentationDetents([contentHeight.map { .height($0) } ?? .medium])
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showingDiagnostics) { ChatTraceView() }
         .onReceive(NotificationCenter.default.publisher(for: ModelKeys.changed)) { _ in
             modelVersion = ModelKeys.saved
+        }
+    }
+
+    private var diagnosticOptions: some View {
+        Section {
+            Toggle("Debug mode", isOn: $diagnosticMode)
+                .accessibilityIdentifier("composer.debug.toggle")
+            Button("View chat diagnostics", systemImage: "list.bullet.rectangle") {
+                showingDiagnostics = true
+            }
+        } header: {
+            Text("Diagnostics").settingsHeader()
+        } footer: {
+            Text("Log model progress, tool calls and errors on this iPhone. No prompts, raw reasoning, typed text or screenshots are included in this trace.").settingsFooter()
         }
     }
 
@@ -294,6 +312,47 @@ extension ApprovalClassifier.Mode {
         case .reply: "Poki asks in the chat and proceeds after you reply."
         case .confirm: "Tap Allow or Don’t Allow in the Live Activity, a notification, or Poki."
         case .off: "Optional steps run automatically without asking."
+        }
+    }
+}
+
+
+/// Read-only, live view of the trace; the existing AppLog persists the last events across launches.
+private struct ChatTraceView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var log = AppLog.shared
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if log.traceLines.isEmpty {
+                        Text("No events yet. Enable Debug mode, then send a task.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(log.traceLines.enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: line)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                } footer: {
+                    Text("If Poki closed unexpectedly, the last saved event may identify the stage where it stopped. An unfinished task does not prove a crash.")
+                }
+            }
+            .navigationTitle("Chat diagnostics")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    ShareLink(item: log.traceLines.joined(separator: "\n")) {
+                        Label("Share trace", systemImage: "square.and.arrow.up")
+                    }.disabled(log.traceLines.isEmpty)
+                    Button("Clear", role: .destructive) { log.clearTrace() }
+                        .disabled(log.traceLines.isEmpty)
+                }
+            }
         }
     }
 }

@@ -1404,7 +1404,9 @@ final class ChatModel {
         if isRetry { _ = taskCardIndex(create: true) }
         // Split View needs both apps before the first model tool runs.
         if splitViewSession != nil { app.prepareForTask() }
+        AppLog.shared.trace("Task started: \(LocalChatRoute.active ? "local" : "account") route; preparing device")
         await app.chatTaskBegan(splitViewSession: splitViewSession)
+        AppLog.shared.trace("Device preparation returned; awaiting model")
         // find_app and the task's icons see the phone's current apps.
         InstalledApps.shared.refreshSoon()
         AppLog.shared.add("chat", "task started: \(engine), \(provider.rawValue)/\(model)")
@@ -1517,6 +1519,7 @@ final class ChatModel {
         let verdict = taskResult.map { $0.success ? "success" : "failure" } ?? "not called"
         let ending = outcome.map { if case .failed = $0 { "failed" } else { "\($0)" } } ?? (stopAsked ? "stopped" : "ended")
         AppLog.shared.add("chat", "task ended: \(engine), \(ending) after \(seconds) s, \(toolCalls) tool calls, finish_task \(verdict)")
+        AppLog.shared.trace("Task ended: \(ending), \(seconds)s, \(taskCalls.count) calls; finish_task: \(verdict)")
         let record = TaskRecord(session: session, task: text, calls: taskCalls, result: taskResult,
                                 seconds: Date().timeIntervalSince(taskStart))
         Self.afterTask?(record)
@@ -1796,12 +1799,17 @@ final class ChatModel {
         awaitingModel = false
         let started = Date()
         let historyRevision = call.name == "screen_history" ? HistoryCapture.agentQueryRevision : nil
+        AppLog.shared.trace("Dispatch tool: \(call.name)")
         let rawAnswer = await performCall(call)
         // Main-actor boundary: validate again after the await before recording or returning
         // any private text. A valid answer may have become stale on the way back from Core.
         let answer = call.name == "screen_history"
             ? HistoryCapture.validateAgentAnswer(rawAnswer, revision: historyRevision) : rawAnswer
         let record = CallRecord(name: call.name, arguments: call.arguments, answer: String(answer.text.prefix(2000)), ms: Int(Date().timeIntervalSince(started) * 1000), ok: !answer.isError)
+        if AppLog.shared.traceEnabled {
+            let diagnostic = ChatDebugLog.call(record)
+            AppLog.shared.trace("Tool \(diagnostic.tool): \(diagnostic.ok ? "returned" : "error " + (diagnostic.error ?? "unknown")), \(diagnostic.ms)ms; actions: \(diagnostic.actions.joined(separator: ", "))\(answer.waitingForOwner ? "; waiting for owner" : "")")
+        }
         taskCalls.append(record)
         guard sessionID == session else {
             store.appendCall(record, to: session)

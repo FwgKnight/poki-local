@@ -55,8 +55,11 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
 
     @MainActor private static func infer(choice: String, prompt: String, instructions: String) async -> String? {
         let model = BacktapeModel.shared
-        guard model.ready, model.choice.id == choice, BacktapeModel.supported else { return nil }
-        return await model.respond(to: prompt, instructions: instructions, maxTokens: 768, temperature: 0)
+        guard model.ready, model.choice.id == choice, BacktapeModel.supported else {
+            AppLog.shared.trace("Local route: selected weights not ready, wrong model, or unsupported device")
+            return nil
+        }
+        return await model.respond(to: prompt, instructions: instructions, maxTokens: 768, temperature: 0, trace: true)
     }
 
     enum Failure: LocalizedError {
@@ -137,7 +140,25 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
     func send(_ request: URLRequest) async throws -> ProviderHTTPResponse {
         guard request.url?.host == "poki-local.invalid", request.httpMethod == "POST",
               let body = request.httpBody else { throw Failure.invalidRequest }
-        let (prompt, tools) = try Self.prompt(body)
+        let prepared: (String, Set<String>)
+        do { prepared = try Self.prompt(body) }
+        catch {
+            await MainActor.run { AppLog.shared.trace("Local route: request invalid or context too large") }
+            throw error
+        }
+        let (prompt, tools) = prepared
+        await MainActor.run {
+            AppLog.shared.trace("Local route: model \(choice), \(prompt.utf8.count) prompt bytes; tools: \(tools.sorted().joined(separator: ", "))")
+        }
+        let heartbeat = Task {
+            for elapsed in [15, 30, 45, 60, 90, 120, 180, 240] {
+                let interval = elapsed == 15 ? 15 : (elapsed <= 60 ? 15 : (elapsed <= 120 ? 30 : 60))
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                guard !Task.isCancelled else { return }
+                await MainActor.run { AppLog.shared.trace("Local route: still awaiting inference (\(elapsed)s)") }
+            }
+        }
+        defer { heartbeat.cancel() }
         Self.log.info("Local request: \(prompt.utf8.count) bytes, \(tools.count) available tools")
         await MainActor.run { AppLog.shared.add("local-chat", "Request: \(prompt.utf8.count) bytes, \(tools.count) tools; starting inference") }
         try Task.checkCancellation()
@@ -157,7 +178,7 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
         let start = Date()
         guard let answer = await generate(prompt, instructions) else {
             try Task.checkCancellation()
-            await MainActor.run { AppLog.shared.add("local-chat", "Inference returned no answer") }
+            await MainActor.run { AppLog.shared.add("local-chat", "Inference returned no answer"); AppLog.shared.trace("Local route: inference returned no answer; no tool dispatched") }
             throw Failure.unavailable
         }
         try Task.checkCancellation()
@@ -165,12 +186,12 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
         do {
             bytes = try Self.response(answer, allowed: tools, model: LocalChatRoute.modelID(choice))
         } catch {
-            await MainActor.run { AppLog.shared.add("local-chat", "Invalid structured output; no action dispatched") }
+            await MainActor.run { AppLog.shared.add("local-chat", "Invalid structured output; no action dispatched"); AppLog.shared.trace("Local route: invalid JSON or ungranted tool; no action dispatched") }
             throw error
         }
         let elapsed = Int(Date().timeIntervalSince(start))
         let kind = String(decoding: bytes, as: UTF8.self).contains("\"finish_reason\":\"tool_calls\"") ? "tool call" : "reply"
-        await MainActor.run { AppLog.shared.add("local-chat", "Inference completed in \(elapsed)s: \(kind)") }
+        await MainActor.run { AppLog.shared.add("local-chat", "Inference completed in \(elapsed)s: \(kind)"); AppLog.shared.trace("Local route: validated \(kind) in \(elapsed)s; handing to agent") }
         return ProviderHTTPResponse(statusCode: 200, headers: ["content-type": "text/event-stream"],
                                     body: AsyncThrowingStream { continuation in
             continuation.yield(bytes)

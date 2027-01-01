@@ -111,7 +111,7 @@ enum QuickFixes {
         case .none: return nil
         case .apple: return OnDeviceDecisions.apple
         case .downloaded: return OnDeviceDecisions.downloaded
-        case .account: return accountPick.flatMap { AccountDecisions.decider($0.provider, model: $0.model) }
+        case .account: return LocalChatRoute.active ? nil : accountPick.flatMap { AccountDecisions.decider($0.provider, model: $0.model) }
         }
     }
 }

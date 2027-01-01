@@ -55,10 +55,13 @@ struct PokiDetailsView: View {
                     }
                     .accessibilityIdentifier("moreSettings.memory")
                     NavigationLink {
-                        AppRoutineDirectory { bundle, skill in
+                        AppRoutineDirectory(openRoutine: { bundle, skill in
                             dismiss()
                             chat.runAppRoutine(bundle: bundle, name: skill)
-                        }.settingsPage()
+                        }, openWorkflow: { bundle, workflow in
+                            dismiss()
+                            chat.runAppRoutine(bundle: bundle, name: "Game workflow", workflow: workflow)
+                        }).settingsPage()
                     } label: {
                         SettingsRow(title: "Apps & Routines", symbol: "square.grid.2x2")
                     }

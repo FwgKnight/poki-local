@@ -73,6 +73,28 @@ struct AppWorkflow: Codable, Equatable {
     }
 }
 
+/// Only foreground bundle IDs confirmed by successful native observations are remembered.
+enum ObservedAppProfiles {
+    private static let key = "pokiLocal.observedAppIDs"
+
+    static func ids(defaults: UserDefaults = .standard) -> [String] {
+        defaults.stringArray(forKey: key) ?? []
+    }
+
+    static func record(_ id: String, defaults: UserDefaults = .standard) {
+        guard id.contains("."), id.count <= 255,
+              id.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || ".-_".unicodeScalars.contains($0) }),
+              id != Bundle.main.bundleIdentifier, id != "com.apple.springboard" else { return }
+        let current = ids(defaults: defaults)
+        guard !current.contains(id) else { return }
+        defaults.set(Array(([id] + current).prefix(250)), forKey: key)
+    }
+
+    static func displayName(_ id: String) -> String {
+        KnownApps.byID[id.lowercased()]?.name(in: .current) ?? id.split(separator: ".").last.map(String.init) ?? id
+    }
+}
+
 struct AppRoutineDirectory: View {
     var openRoutine: (String, String) -> Void
     var openWorkflow: (String, AppWorkflow) -> Void
@@ -86,16 +108,21 @@ struct AppRoutineDirectory: View {
         var id: String
         var name: String
         var system: Bool
+        var observed = false
     }
 
     private var rows: [Row] {
         let _ = revision
-        let source: [Row]
+        var source: [Row]
         if let inventory {
             source = inventory.apps.map { Row(id: $0.id, name: $0.name ?? $0.bundleName ?? $0.id, system: $0.type == "System") }
         } else {
             source = DynamicApps.userApps.map { Row(id: $0.id, name: $0.name, system: false) }
         }
+        // Saved skill targets and previously seen apps are useful even when iOS denies enumeration.
+        // They are not evidence that the app remains installed; playback verifies the live launch.
+        let previous = Set(ObservedAppProfiles.ids() + RoutineStore.shared.routines.compactMap { $0.app })
+        source += previous.map { Row(id: $0, name: ObservedAppProfiles.displayName($0), system: $0.hasPrefix("com.apple."), observed: true) }
         var seen = Set<String>()
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return source.filter {
@@ -118,11 +145,11 @@ struct AppRoutineDirectory: View {
                 Button(loading ? "Reading installed apps…" : "Refresh installed apps") { Task { await refresh() } }
                     .disabled(loading)
             } footer: {
-                Text(inventory?.fresh == true ? (inventory?.partial == true ? "Partial current device inventory." : "Current device inventory.") : "Cached names only. Start the local device connection to refresh.")
+                Text(inventory?.fresh == true ? (inventory?.partial == true ? "Partial current device inventory." : "Current device inventory.") : "iOS did not provide an installed-app list. Previously seen apps and saved routine targets are shown when available. No computer is required to use these profiles.")
             }
-            Section("Installed Apps") {
+            Section("Apps & Saved Profiles") {
                 if rows.isEmpty {
-                    Text("No matching apps. Refresh after connecting to this iPhone.")
+                    Text("No matching apps. Run an authorized Poki task in an app or save a skill for it, then return here.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(rows) { row in
@@ -134,6 +161,7 @@ struct AppRoutineDirectory: View {
                             VStack(alignment: .leading) {
                                 Text(verbatim: row.name)
                                 Text(verbatim: row.id).font(.caption).foregroundStyle(.secondary)
+                                if row.observed { Text("Previously seen or saved").font(.caption2).foregroundStyle(.secondary) }
                             }
                             Spacer()
                             if UserDefaults.standard.bool(forKey: AppRoutinePolicy.key(row.id, "favorite")) {
@@ -145,7 +173,7 @@ struct AppRoutineDirectory: View {
             }
         }
         .navigationTitle("Apps & Routines")
-        .searchable(text: $query, prompt: "Search installed apps")
+        .searchable(text: $query, prompt: "Search apps and profiles")
         .task { await refresh() }
         .onAppear { revision += 1 }
         .refreshable { await refresh() }

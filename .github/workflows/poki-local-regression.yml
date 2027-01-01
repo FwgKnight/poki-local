@@ -1,9 +1,10 @@
 name: Poki Local - regression suite
 on:
   push:
-    branches: [local-chat]
+    branches: [local-chat, local-core-memory]
     paths:
       - 'native/ios-app/**'
+      - 'native/ios/PokiCore/**'
       - '.github/workflows/poki-local-regression.yml'
   workflow_dispatch:
 permissions:
@@ -13,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   upstream-regression:
+    if: github.ref_name == 'local-chat'
     uses: ./.github/workflows/ios-app.yml
     with:
       version: '0.5.7'
@@ -50,3 +52,10 @@ jobs:
         with:
           name: fork-unit-test-log
           path: build/fork-tests.log
+  memory-core-tests:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Memory persistence and normalization tests
+        run: swift test --package-path native/ios/PokiCore --filter 'MemoryImportNoteLimitTests|MemoryNormalizationTests'

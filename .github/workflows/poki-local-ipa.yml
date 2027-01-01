@@ -1,0 +1,31 @@
+name: Poki Local - IPA candidate
+on:
+  push:
+    branches: [local-chat]
+    paths:
+      - 'native/ios-app/**'
+      - '.github/workflows/poki-local-ipa.yml'
+      - '.github/actions/build-ipa/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: poki-local-ipa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned external IPA using upstream pinned toolchain
+        uses: ./.github/actions/build-ipa
+        with:
+          version: '0.5.7'
+          build: ${{ github.run_number }}
+          editions: external
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Poki-Local-unsigned-candidate
+          path: out/
+          if-no-files-found: error

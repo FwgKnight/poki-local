@@ -66,6 +66,18 @@ final class ModelUsesTests: XCTestCase {
         XCTAssertEqual(ModelPicks.current(.senses), .off)
     }
 
+    func testCloudPickerClearsLocalRoute() throws {
+        let fixture = try IsolatedTestStorage()
+        defer { XCTAssertNoThrow(try fixture.tearDown()) }
+        let storage = fixture.storage
+        LocalChatRoute.select("qwen35", in: storage)
+        XCTAssertEqual(ModelPicks.current(.chat, storage: storage), .local(.downloaded("qwen35")))
+        ModelPicks.pick(.account(.openai, "gpt-6.1-terra"), for: .chat, storage: storage)
+        XCTAssertNil(LocalChatRoute.selection(in: storage))
+        XCTAssertEqual(ModelKeys.selectedProvider(in: storage), .openai)
+        XCTAssertEqual(ModelKeys.selectedModel(in: storage), "gpt-6.1-terra")
+    }
+
     func testLocalIsAlwaysListedFirst() {
         XCTAssertEqual(ProviderRef.all.first, .local)
     }

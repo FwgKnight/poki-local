@@ -42,7 +42,7 @@ enum AccountDecisions {
     /// answer, which is an error for the decider and never a guess. The key is never logged.
     @MainActor
     static func ask(_ provider: ModelProvider, model id: String, prompt: String, instructions: String) async -> String? {
-        guard let model = provider.piModel(id), let key = await ModelCredential.apiKey(for: provider, piProvider: model.provider) else { return nil }
+        guard !LocalChatRoute.active, let model = provider.piModel(id), let key = await ModelCredential.apiKey(for: provider, piProvider: model.provider) else { return nil }
         var options = SimpleStreamOptions()
         options.apiKey = key
         options.headers = openCodeSessionHeaders(model: model, sessionId: UUID().uuidString, headers: options.headers)

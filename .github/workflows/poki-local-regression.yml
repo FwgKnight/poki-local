@@ -1,7 +1,7 @@
 name: Poki Local - regression suite
 on:
   push:
-    branches: [local-chat, local-core-memory]
+    branches: [local-chat, local-core-memory, local-debug]
     paths:
       - 'native/ios-app/**'
       - 'native/ios/PokiCore/**'

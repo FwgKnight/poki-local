@@ -1,9 +1,6 @@
 name: Poki Local - approved regression and IPA
 on:
   workflow_dispatch:
-  push:
-    branches: [local-debug]
-    paths: ['.github/workflows/poki-local-approved.yml']
 permissions:
   contents: read
 jobs:

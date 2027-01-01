@@ -40,7 +40,8 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim \
             -only-testing:PokiTests/LocalMLXChatTransportTests \
             -only-testing:PokiTests/AppRoutinePolicyTests \
-            -only-testing:PokiTests/ModelUsesTests CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/fork-tests.log
+            -only-testing:PokiTests/ModelUsesTests \
+            -only-testing:PokiTests/InstalledAppFreshnessTests CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/fork-tests.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

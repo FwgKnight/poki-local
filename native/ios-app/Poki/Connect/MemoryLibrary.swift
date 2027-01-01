@@ -143,7 +143,7 @@ final class MemoryLibrary {
         return MemoryLibrary()
     }()
     nonisolated static let sampleKey = "pokiMemorySample"
-    static let noteLimit = 300
+    static let noteLimit = SkillStore.maxNoteLength
 
     private(set) var items: [MemoryItem] = []
     private(set) var changes: [MemoryChange] = []

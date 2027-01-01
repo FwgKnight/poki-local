@@ -41,7 +41,7 @@ enum ModelUse: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// Local models only decide and write Senses' notes.
-    var local: Bool { self == .decision || self == .senses }
+    var local: Bool { self == .chat || self == .decision || self == .senses }
     /// Senses never leaves the phone.
     var accounts: Bool { self != .senses }
 }
@@ -71,7 +71,7 @@ enum ProviderRef: Hashable, Identifiable {
     /// The uses this provider can serve.
     var uses: [ModelUse] {
         switch self {
-        case .local: [.decision, .senses]
+        case .local: [.chat, .decision, .senses]
         // Custom providers cannot decide yet (AccountDecisions.canDecide), so Decisions is not offered.
         case .custom: [.chat, .voice]
         case .account(let provider):
@@ -178,12 +178,12 @@ enum LocalModels {
         if on { ids.insert(model.id) } else { ids.remove(model.id) }
         UserDefaults.standard.set(Array(ids), forKey: offeredKey(use))
         // A use's model is always one its picker offers.
-        if !on, ModelPicks.current(use) == .local(model) { ModelPicks.pick(.off, for: use) }
+        if !on, use != .chat, ModelPicks.current(use) == .local(model) { ModelPicks.pick(.off, for: use) }
         ModelKeys.saved += 1
     }
 
     @MainActor static func available(for use: ModelUse) -> [LocalModel] {
-        onPhone.filter { isOffered($0, for: use) }
+        onPhone.filter { (use != .chat || $0 != .apple) && isOffered($0, for: use) }
     }
 
     /// The model offered first where the iPhone has no Apple Intelligence: the smaller one.
@@ -308,6 +308,7 @@ enum ModelPicks {
             if !items.isEmpty { groups.append(ModelGroup(id: "local", name: ProviderRef.local.name, items: items)) }
         }
         guard use.accounts else { return groups }
+        if LocalChatRoute.active && use != .chat { return groups }
         for ref in ProviderRef.all(storage: storage) {
             switch ref {
             case .local: continue
@@ -351,6 +352,7 @@ enum ModelPicks {
     @MainActor static func current(_ use: ModelUse, storage: PokiStorage = .live) -> ModelPick {
         switch use {
         case .chat:
+            if let id = LocalChatRoute.selection(in: storage) { return .local(.downloaded(id)) }
             return ModelKeys.hasUsableKey(in: storage) ? .account(ModelKeys.selectedProvider(in: storage), ModelKeys.selectedModel(in: storage)) : .off
         case .voice:
             if ModelAccounts.chatGPTVoiceStatus(storage: storage) == .active {
@@ -375,7 +377,17 @@ enum ModelPicks {
     /// Makes `pick` the model of `use`.
     @MainActor static func pick(_ pick: ModelPick, for use: ModelUse, storage: PokiStorage = .live) {
         switch (use, pick) {
+        case (.chat, .local(.downloaded(let id))):
+            guard LocalModel.downloaded(id).onPhone else { return }
+            LocalChatRoute.select(id, in: storage)
+            if QuickFixes.choice == .account { QuickFixes.choice = .downloaded }
+            VoiceDirect.setRoutePreference(.off, in: storage)
+            return
+        case (.chat, .off):
+            LocalChatRoute.select(nil, in: storage)
+            return
         case (.chat, .account(let provider, let id)):
+            LocalChatRoute.select(nil, in: storage)
             ModelKeys.choose(provider, model: id, in: storage)
             return
         case (.voice, .voice(let account, let id)):
@@ -564,7 +576,7 @@ struct ModelTickList: View {
     private var rows: [Row] {
         switch (provider, use) {
         case (.local, _):
-            return LocalModels.onPhone.map { Row(id: $0.id, name: $0.name, fast: false, on: LocalModels.isOffered($0, for: use)) }
+            return LocalModels.onPhone.filter { use != .chat || $0 != .apple }.map { Row(id: $0.id, name: $0.name, fast: false, on: LocalModels.isOffered($0, for: use)) }
         case (.account(let p), .chat):
             let on = ModelCatalog.enabled(p)
             return ModelCatalog.all(p).map { Row(id: $0.id, name: $0.shortName, fast: ModelCatalog.fast($0.id), on: on.contains($0.id)) }

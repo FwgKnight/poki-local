@@ -1,6 +1,9 @@
 import XCTest
 import PiSwiftAI
 import PokiCore
+#if canImport(MLXLMCommon)
+import MLXLMCommon
+#endif
 @testable import Poki
 
 final class LocalMLXChatTransportTests: XCTestCase {
@@ -106,6 +109,26 @@ final class LocalMLXChatTransportTests: XCTestCase {
         XCTAssertEqual(LocalMLXChatTransport.combineNativeOutput(text: "unrelated text", calls: [event], rejected: false), "")
         XCTAssertEqual(LocalMLXChatTransport.combineNativeOutput(text: #"{"reply":"hello"}"#, calls: [], rejected: false), #"{"reply":"hello"}"#)
     }
+
+    #if canImport(MLXLMCommon)
+    func testPinnedQwen35NativeXMLAndJSONParsersBridgeToPi() throws {
+        let data = Data(#"{"messages":[],"tools":[{"function":{"name":"find_app","description":"Find an installed app","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}}}]}"#.utf8)
+        let (prompt, _) = try LocalMLXChatTransport.prompt(data)
+        let native = try LocalMLXChatTransport.nativeRequest(prompt)
+        let parser = Qwen35ToolCallParser(startTag: "<tool_call>", endTag: "</tool_call>")
+        for encoded in [
+            "<tool_call><function=find_app><parameter=name>Calculator</parameter></function></tool_call>",
+            #"<tool_call>{"name":"find_app","arguments":{"name":"Calculator"}}</tool_call>"#
+        ] {
+            let parsed = try XCTUnwrap(parser.parse(content: encoded, tools: native.tools))
+            let event = String(decoding: try JSONEncoder().encode(parsed.function), as: UTF8.self)
+            let output = LocalMLXChatTransport.combineNativeOutput(text: "", calls: [event], rejected: false)
+            let completion = try LocalMLXChatTransport.response(output, allowed: ["find_app"], model: "local")
+            XCTAssertTrue(String(decoding: completion, as: UTF8.self).contains("Calculator"))
+        }
+        XCTAssertNil(parser.parse(content: #"<tool_call>{"name":"not_granted","arguments":{}}</tool_call>"#, tools: native.tools))
+    }
+    #endif
 
     func testRepairRejectsReplyForExplicitActionAndThenCallsTool() async throws {
         let model = ScriptedLocalInference([#"{"reply":"I opened it"}"#, #"{"tool":"do","arguments":{"intent":"Open Calculator","actions":[{"launch":"com.apple.calculator"}]}}"#])

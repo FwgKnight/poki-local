@@ -1114,9 +1114,9 @@ final class ChatModel {
                     let capture = await self.began("routine", .custom, "deterministic", task: text, countedScroll: nil, isRetry: false)
                     defer { self.app.chatCaptureTaskEnded(capture) }
                     var outcome: PiLoop.Outcome = .failed("The routine or installed app could not be verified.")
-                    if let inventory = await InstalledApps.shared.list(), inventory.fresh,
-                       inventory.apps.contains(where: { $0.id == bundle }),
-                       AppRoutinePolicy.permits(bundle),
+                    // A saved profile is not proof of installation. The existing verified openApp
+                    // must still succeed before any recorded input can run.
+                    if AppRoutinePolicy.permits(bundle),
                        approvedSkills.allSatisfy({ RoutineStore.shared.routine(named: $0.key) == $0.value }),
                        self.runToken == token, !self.stopAsked, !Task.isCancelled {
                         outcome = await self.openApp(bundle, token: token)
@@ -1819,7 +1819,8 @@ final class ChatModel {
             taskApp = taskApps.target(request: taskRequest)
         }
         if runToken == token, (call.name == "do" || call.name == "look"), !answer.isError,
-           let readApp = answer.readApp {
+           let readApp = answer.readApp, !answer.waitingForOwner {
+            if kind == .poki { ObservedAppProfiles.record(readApp) }
             observeTaskApp(readApp)
         }
         let deliveredAnswer: PokiCore.ToolAnswer

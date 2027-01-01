@@ -324,7 +324,7 @@ final class BacktapeModel {
     /// model that was picked when it was asked: after a switch or a removal it is dropped. When the
     /// caller stops waiting (a decision's deadline cancels its task), the run is stopped too, so the
     /// next one does not wait behind an answer nobody reads.
-    func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3, trace: Bool = false) async -> String? {
+    func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3, trace: Bool = false, nativeTools: [[String: any Sendable]]? = nil) async -> String? {
         if trace { AppLog.shared.trace("MLX: waiting for model queue") }
         let previous = last
         let asked = epoch
@@ -332,7 +332,7 @@ final class BacktapeModel {
             _ = await previous?.value
             guard !Task.isCancelled, let self, self.epoch == asked else { return nil }
             if trace { AppLog.shared.trace("MLX: queue acquired") }
-            let answer = await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature, trace: trace)
+            let answer = await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature, trace: trace, nativeTools: nativeTools)
             guard !Task.isCancelled, self.epoch == asked else { return nil }
             return answer
         }
@@ -340,7 +340,7 @@ final class BacktapeModel {
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
-    private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float, trace: Bool) async -> String? {
+    private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float, trace: Bool, nativeTools: [[String: any Sendable]]?) async -> String? {
         #if canImport(MLXLLM)
         guard ready, Self.supported else {
             if trace { AppLog.shared.trace("MLX: weights unavailable or hardware unsupported") }
@@ -369,10 +369,36 @@ final class BacktapeModel {
                     model,
                     instructions: instructions,
                     generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: temperature),
-                    additionalContext: ["enable_thinking": false]
+                    additionalContext: ["enable_thinking": false],
+                    tools: nativeTools
                 )
                 var words = ""
                 var first = true
+                if let _ = nativeTools {
+                    var calls: [String] = []
+                    var rejected = false
+                    for try await item in session.streamDetails(to: text) {
+                        try Task.checkCancellation()
+                        if first, item.chunk != nil || item.toolCall != nil || item.rejectedToolCall != nil {
+                            first = false
+                            if trace { await MainActor.run { AppLog.shared.trace("MLX: first structured output received") } }
+                        }
+                        switch item {
+                        case .chunk(let piece):
+                            words += piece
+                        case .toolCall(let call):
+                            calls.append(String(decoding: try JSONEncoder().encode(call.function), as: UTF8.self))
+                            if trace { await MainActor.run { AppLog.shared.trace("MLX: native tool-call event received") } }
+                        case .rejectedToolCall:
+                            rejected = true
+                            if trace { await MainActor.run { AppLog.shared.trace("MLX: rejected native tool-call event") } }
+                        case .info:
+                            break
+                        }
+                    }
+                    try Task.checkCancellation()
+                    return LocalMLXChatTransport.combineNativeOutput(text: words, calls: calls, rejected: rejected)
+                }
                 for try await piece in session.streamResponse(to: text) {
                     try Task.checkCancellation()
                     if first {
@@ -386,6 +412,8 @@ final class BacktapeModel {
             }
             let answer = try await withTaskCancellationHandler { try await generation.value } onCancel: { generation.cancel() }
             if trace { AppLog.shared.trace("MLX: generation ended, \(answer.utf8.count) output bytes") }
+            // The native path already stripped only a leading, complete thinking block.
+            if nativeTools != nil { return answer }
             // Qwen3 can still open with its thinking block.
             if let end = answer.range(of: "</think>") { return String(answer[end.upperBound...]) }
             return answer

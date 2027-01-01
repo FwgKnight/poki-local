@@ -259,7 +259,7 @@ final class InstalledApps {
     }
 
     /// Same lookup as `find(name:purpose:)`, plus the matched bundle IDs returned to the model.
-    func findResult(name: String?, purpose: String?) async -> FindResult {
+    func findResult(name: String?, purpose: String?, allowStoreSearch: Bool = true) async -> FindResult {
         let inventory = await list()
         var source = describe(inventory)
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
@@ -288,6 +288,9 @@ final class InstalledApps {
             }
             // The App Store's names, kept to the ones on this phone: its own list may name an app in
             // another language than the owner did.
+            if !allowStoreSearch {
+                return FindResult(text: "Local inventory could not confirm \(name). App Store search is disabled for local Chat. Do not claim the app is missing. Use Home Screen search with do, then look and tap the matching result.", isError: false, bundleIDs: [])
+            }
             let store = await search(name)
             source = describe(inventory)
             // Every result is checked before any is dropped: the installed one may be the store's fourth.
@@ -304,6 +307,9 @@ final class InstalledApps {
             return FindResult(text: Self.answer(missing: name, offers: marked, storeFailed: store == nil, source: source), isError: false, bundleIDs: marked.map(\.id))
         }
         if let purpose = purpose?.trimmingCharacters(in: .whitespacesAndNewlines), !purpose.isEmpty {
+            guard allowStoreSearch else {
+                return FindResult(text: "App Store search is disabled for local Chat. Ask the owner for the installed app name or choose an explicitly online provider.", isError: true, bundleIDs: [])
+            }
             guard let store = await search(purpose) else {
                 return FindResult(text: "could not search the App Store for \"\(purpose)\" (no answer): try again later, or do the task with installed apps or the built-in browser.", isError: false, bundleIDs: [])
             }

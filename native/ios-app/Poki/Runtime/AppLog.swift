@@ -27,12 +27,31 @@ final class AppLog {
             lines = Array(text.split(separator: "\n").map(String.init).suffix(limit))
         }
         add("app", "Poki started (\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
+        trace("Poki process started; earlier incomplete work may have been interrupted")
     }
 
     func add(_ area: String, _ message: String) {
         let line = "\(stamp.string(from: Date())) [\(area)] \(StepLabels.withoutTypedText(message))"
         lines.append(line)
         if lines.count > limit { lines.removeFirst(lines.count - limit) }
+        save()
+    }
+
+    // Opt-in diagnostic events contain only structured metadata supplied by callers.
+    static let tracePreference = "pokiLocal.debugTrace"
+    var traceEnabled: Bool { UserDefaults.standard.bool(forKey: Self.tracePreference) }
+
+    func trace(_ message: String) {
+        guard traceEnabled else { return }
+        add("chat-trace", message)
+    }
+
+    var traceLines: [String] {
+        lines.filter { $0.contains(" [chat-trace] ") }
+    }
+
+    func clearTrace() {
+        lines.removeAll { $0.contains(" [chat-trace] ") }
         save()
     }
 

@@ -15,6 +15,19 @@ final class AppRoutinePolicyTests: XCTestCase {
               savedBy: "owner", created: Date(), updated: Date())
     }
 
+    func testObservedProfilesAreLocalAndDeduplicated() throws {
+        let domain = "poki-local-observed-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        XCTAssertTrue(ObservedAppProfiles.ids(defaults: defaults).isEmpty)
+        ObservedAppProfiles.record("com.example.game", defaults: defaults)
+        ObservedAppProfiles.record("com.example.game", defaults: defaults)
+        ObservedAppProfiles.record("com.apple.springboard", defaults: defaults)
+        ObservedAppProfiles.record("not a bundle", defaults: defaults)
+        XCTAssertEqual(ObservedAppProfiles.ids(defaults: defaults), ["com.example.game"])
+        XCTAssertFalse(AppRoutinePolicy.permits("com.example.game", defaults: defaults))
+    }
+
     func testExactAppOnly() {
         XCTAssertTrue(AppRoutinePolicy.eligible(skill(), bundle: "com.example.game"))
         XCTAssertFalse(AppRoutinePolicy.eligible(skill(), bundle: "com.other.game"))

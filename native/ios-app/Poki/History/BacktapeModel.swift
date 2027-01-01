@@ -138,7 +138,10 @@ final class BacktapeModel {
         // A download the app was closed in the middle of: its whole files are still there.
         kept = state == .ready ? self.choice.bytes : wholeBytes()
         memoryWarningObserver = BacktapeMemoryWarningObserver { [weak self] in
-            Task { @MainActor in self?.release() }
+            Task { @MainActor in
+                AppLog.shared.trace("iOS memory warning: releasing cached MLX weights")
+                self?.release()
+            }
         }
     }
 
@@ -321,13 +324,15 @@ final class BacktapeModel {
     /// model that was picked when it was asked: after a switch or a removal it is dropped. When the
     /// caller stops waiting (a decision's deadline cancels its task), the run is stopped too, so the
     /// next one does not wait behind an answer nobody reads.
-    func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3) async -> String? {
+    func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3, trace: Bool = false) async -> String? {
+        if trace { AppLog.shared.trace("MLX: waiting for model queue") }
         let previous = last
         let asked = epoch
         let task = Task<String?, Never> { [weak self] in
             _ = await previous?.value
             guard !Task.isCancelled, let self, self.epoch == asked else { return nil }
-            let answer = await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature)
+            if trace { AppLog.shared.trace("MLX: queue acquired") }
+            let answer = await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature, trace: trace)
             guard !Task.isCancelled, self.epoch == asked else { return nil }
             return answer
         }
@@ -335,23 +340,30 @@ final class BacktapeModel {
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
-    private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float) async -> String? {
+    private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float, trace: Bool) async -> String? {
         #if canImport(MLXLLM)
-        guard ready, Self.supported else { return nil }
+        guard ready, Self.supported else {
+            if trace { AppLog.shared.trace("MLX: weights unavailable or hardware unsupported") }
+            return nil
+        }
         let revision = choice.revision, asked = epoch
         do {
             let model: ModelContainer
             if let loaded, loaded.revision == revision {
                 model = loaded.container
+                if trace { AppLog.shared.trace("MLX: using loaded weights") }
             } else {
                 loaded = nil
+                if trace { AppLog.shared.trace("MLX: loading weights") }
                 model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader())
                 // Switched or removed while it loaded: these weights are not the picked model's.
                 guard epoch == asked, choice.revision == revision, ready else { return nil }
                 loaded = (revision, model)
+                if trace { AppLog.shared.trace("MLX: weights loaded") }
             }
             // The words come as they are written, so a cancelled run ends at the next one: ending the
             // stream stops the model.
+            if trace { AppLog.shared.trace("MLX: generation started") }
             let generation = Task.detached(priority: .utility) { () throws -> String in
                 let session = ChatSession(
                     model,
@@ -360,20 +372,28 @@ final class BacktapeModel {
                     additionalContext: ["enable_thinking": false]
                 )
                 var words = ""
+                var first = true
                 for try await piece in session.streamResponse(to: text) {
                     try Task.checkCancellation()
+                    if first {
+                        first = false
+                        if trace { await MainActor.run { AppLog.shared.trace("MLX: first output received") } }
+                    }
                     words += piece
                 }
                 try Task.checkCancellation()
                 return words
             }
             let answer = try await withTaskCancellationHandler { try await generation.value } onCancel: { generation.cancel() }
+            if trace { AppLog.shared.trace("MLX: generation ended, \(answer.utf8.count) output bytes") }
             // Qwen3 can still open with its thinking block.
             if let end = answer.range(of: "</think>") { return String(answer[end.upperBound...]) }
             return answer
         } catch is CancellationError {
+            if trace { AppLog.shared.trace("MLX: generation cancelled") }
             return nil
         } catch {
+            if trace { AppLog.shared.trace("MLX: inference error (\(String(reflecting: type(of: error))))") }
             AppLog.shared.add("history", "summary model failed: \(error.localizedDescription)")
             return nil
         }

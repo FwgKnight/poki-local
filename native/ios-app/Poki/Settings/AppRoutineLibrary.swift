@@ -138,7 +138,7 @@ struct AppRoutineProfile: View {
             } footer: {
                 Text("Playback runs only after you select and confirm a saved routine. Existing Poki approval checks still apply.")
             }
-            Section("Saved Routines") {
+            Section {
                 if skills.isEmpty { Text("No routines saved for this app. Use Poki to teach and save a skill first.").foregroundStyle(.secondary) }
                 ForEach(skills, id: \.name) { skill in
                     VStack(alignment: .leading, spacing: 6) {
@@ -156,11 +156,15 @@ struct AppRoutineProfile: View {
                         }
                     }
                 }
+            } header: {
+                Text("Saved Routines")
             } footer: {
                 Text("Direct playback does not ask an LLM to plan or repair steps. If a recorded step cannot be resolved, playback stops.")
             }
-            Section("Private Profile Notes") {
+            Section {
                 TextEditor(text: $notes).frame(minHeight: 90)
+            } header: {
+                Text("Private Profile Notes")
             } footer: {
                 Text("Notes are stored on this device and are not automatically shared with a model.")
             }

@@ -231,6 +231,7 @@ enum ModelProvider: String, CaseIterable, Identifiable, Sendable {
     func piModel(_ id: String, customURL: String? = nil, customAPI: CustomAPIStyle = .chatCompletions, customReasoning: Bool? = nil,
                  codexService: String? = nil, codexHome: URL? = nil,
                  storage: PokiStorage? = nil) -> Model? {
+        if self == .custom, id.hasPrefix(LocalChatRoute.prefix) { return LocalChatRoute.model(id) }
         let resolvedStorage = storage ?? .live
         let resolvedCodexService = codexService ?? storage?.codexService ?? CodexAccount.defaultService
         let resolvedCodexHome = codexHome ?? storage?.codexHome ?? CodexAccount.home
@@ -472,6 +473,7 @@ enum ModelKeys {
     static var hasUsableKey: Bool { hasUsableKey(in: .live) }
 
     static func hasUsableKey(in storage: PokiStorage = .live) -> Bool {
+        if LocalChatRoute.selection(in: storage) != nil { return true }
         let cacheKey = SnapshotCache.key(for: storage)
         if let hit = SnapshotCache.hasUsableKey(for: cacheKey) { return hit }
         let provider = selectedProvider(in: storage)
@@ -498,7 +500,8 @@ enum ModelKeys {
     }
 
     static func selectedProvider(in storage: PokiStorage = .live) -> ModelProvider {
-        storage.defaults.string(forKey: "chat.provider").flatMap(ModelProvider.init(rawValue:)) ?? .anthropic
+        if LocalChatRoute.selection(in: storage) != nil { return .custom }
+        return storage.defaults.string(forKey: "chat.provider").flatMap(ModelProvider.init(rawValue:)) ?? .anthropic
     }
 
     static func setSelectedProvider(_ provider: ModelProvider, in storage: PokiStorage = .live) {
@@ -519,7 +522,8 @@ enum ModelKeys {
     }
 
     static func selectedModel(in storage: PokiStorage = .live) -> String {
-        model(for: selectedProvider(in: storage), storage: storage)
+        if let id = LocalChatRoute.selection(in: storage) { return LocalChatRoute.modelID(id) }
+        return model(for: selectedProvider(in: storage), storage: storage)
     }
 
     static func setSelectedModel(_ value: String, in storage: PokiStorage = .live) {
@@ -544,6 +548,7 @@ enum ModelKeys {
     static var selectedAccountName: String { selectedAccountName(in: .live) }
 
     static func selectedAccountName(in storage: PokiStorage = .live) -> String {
+        if LocalChatRoute.selection(in: storage) != nil { return "Local" }
         let provider = selectedProvider(in: storage)
         guard provider == .custom else { return provider.name }
         if let parsed = CustomProviders.parse(selectedModel(in: storage)),
@@ -564,6 +569,7 @@ enum ModelKeys {
     static var selectedShortModelName: String { selectedShortModelName(in: .live) }
 
     static func selectedShortModelName(in storage: PokiStorage = .live) -> String {
+        if let id = LocalChatRoute.selection(in: storage) { return id == "qwen35" ? "Qwen 3.5 2B (Local)" : "Qwen 3 1.7B (Local)" }
         let cacheKey = SnapshotCache.key(for: storage)
         if let hit = SnapshotCache.shortModelName(for: cacheKey) { return hit }
         let provider = selectedProvider(in: storage)
@@ -713,6 +719,8 @@ enum ModelCredential {
                        codexService: String = CodexAccount.defaultService,
                        codexHome: URL = CodexAccount.home,
                        modelKeysService: String = ModelKeys.defaultService) async -> String? {
+        if piProvider == LocalChatRoute.provider { return "local-only" }
+        if LocalChatRoute.active { return nil }
         // A custom endpoint may need no key; the request still carries one.
         if provider == .custom {
             let custom = piProvider.flatMap { CustomProviders.provider(piProvider: $0) } ?? CustomProviders.current

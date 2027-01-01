@@ -1,5 +1,6 @@
 import XCTest
 import PiSwiftAI
+import PokiCore
 @testable import Poki
 
 final class LocalMLXChatTransportTests: XCTestCase {
@@ -85,5 +86,184 @@ final class LocalMLXChatTransportTests: XCTestCase {
         request.httpBody = Data(#"{"messages":[]}"#.utf8)
         do { _ = try await transport.send(request); XCTFail("Unavailable model returned success") }
         catch { XCTAssertTrue(error.localizedDescription.contains("no cloud fallback")) }
+    }
+
+    func testNativeToolDeclarationsAndBridge() throws {
+        let data = Data(#"{"messages":[{"role":"user","content":"Open Calculator"}],"tools":[{"function":{"name":"do","parameters":{"type":"object","required":["actions"],"additionalProperties":false}}}]}"#.utf8)
+        let (prompt, _) = try LocalMLXChatTransport.prompt(data)
+        let native = try LocalMLXChatTransport.nativeRequest(prompt)
+        XCTAssertEqual(native.tools.count, 1)
+        let function = try XCTUnwrap(native.tools.first?["function"] as? [String: any Sendable])
+        XCTAssertEqual(function["name"] as? String, "do")
+        let parameters = try XCTUnwrap(function["parameters"] as? [String: any Sendable])
+        XCTAssertEqual(parameters["additionalProperties"] as? Bool, false)
+        XCTAssertFalse(native.prompt.contains("additionalProperties"))
+        let event = #"{"name":"do","arguments":{"actions":[]}}"#
+        let combined = LocalMLXChatTransport.combineNativeOutput(text: "<think>private</think>\n", calls: [event], rejected: false)
+        XCTAssertNoThrow(try LocalMLXChatTransport.response(combined, allowed: ["do"], model: "local"))
+        XCTAssertEqual(LocalMLXChatTransport.combineNativeOutput(text: "", calls: [event, event], rejected: false), "")
+        XCTAssertEqual(LocalMLXChatTransport.combineNativeOutput(text: "", calls: [event], rejected: true), "")
+        XCTAssertEqual(LocalMLXChatTransport.combineNativeOutput(text: "unrelated text", calls: [event], rejected: false), "")
+        XCTAssertEqual(LocalMLXChatTransport.combineNativeOutput(text: #"{"reply":"hello"}"#, calls: [], rejected: false), #"{"reply":"hello"}"#)
+    }
+
+    func testRepairRejectsReplyForExplicitActionAndThenCallsTool() async throws {
+        let model = ScriptedLocalInference([#"{"reply":"I opened it"}"#, #"{"tool":"do","arguments":{"intent":"Open Calculator","actions":[{"launch":"com.apple.calculator"}]}}"#])
+        let transport = LocalMLXChatTransport(choice: "qwen35") { prompt, instructions in
+            await model.next(prompt, instructions)
+        }
+        var request = URLRequest(url: URL(string: "https://poki-local.invalid/v1/chat/completions")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"messages":[{"role":"user","content":"Open Calculator"}],"tools":[{"type":"function","function":{"name":"do"}}]}"#.utf8)
+        let response = try await transport.send(request)
+        var text = ""
+        for try await bytes in response.body { text += String(decoding: bytes, as: UTF8.self) }
+        XCTAssertTrue(text.contains("tool_calls"))
+        XCTAssertFalse(text.contains("I opened it"))
+        let count = await model.count
+        XCTAssertEqual(count, 2)
+    }
+
+    func testRepeatedMalformedOutputStopsWithoutDispatch() async throws {
+        let model = ScriptedLocalInference([#"{"tool":"unknown","arguments":{}}"#, #"{"tool":"unknown","arguments":{}}"#])
+        let transport = LocalMLXChatTransport(choice: "qwen35") { prompt, instructions in
+            await model.next(prompt, instructions)
+        }
+        var request = URLRequest(url: URL(string: "https://poki-local.invalid/v1/chat/completions")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"messages":[],"tools":[{"function":{"name":"look"}}]}"#.utf8)
+        do {
+            _ = try await transport.send(request)
+            XCTFail("Ungrantable calls must not produce a completion")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("No action was dispatched")) }
+        let count = await model.count
+        XCTAssertEqual(count, 2)
+    }
+
+    func testOldObservationsBoundedWhileLatestRemainsExact() throws {
+        let older = String(repeating: "old screen element ", count: 2500)
+        let messages: [[String: Any]] = [
+            ["role": "system", "content": "Keep all approvals"],
+            ["role": "user", "content": "Read the screen"],
+            ["role": "tool", "tool_call_id": "old", "content": older],
+            ["role": "tool", "tool_call_id": "current", "content": "Current element 74"]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: ["messages": messages, "tools": []])
+        let (prompt, _) = try LocalMLXChatTransport.prompt(data)
+        XCTAssertTrue(prompt.contains("Older observation abbreviated"))
+        XCTAssertTrue(prompt.contains("Current element 74"))
+        XCTAssertTrue(prompt.contains("Keep all approvals"))
+        XCTAssertTrue(prompt.contains("tool_call_id"))
+        XCTAssertLessThan(prompt.utf8.count, 40_000)
+    }
+
+    @MainActor
+    func testRealAgentDispatchesLocalToolSequenceAndFeedsResultsBack() async throws {
+        let inference = ScriptedLocalInference([
+            #"{"tool":"find_app","arguments":{"name":"Calculator"}}"#,
+            #"{"tool":"do","arguments":{"intent":"Open Calculator","actions":[{"launch":"com.apple.calculator"}]}}"#,
+            #"{"tool":"look","arguments":{"full":true}}"#,
+            #"{"tool":"finish_task","arguments":{"success":true,"summary":"Calculator verified","details":[],"answer":{"kind":"action"}}}"#,
+            #"{"reply":"Calculator verified."}"#
+        ])
+        let model = try XCTUnwrap(LocalChatRoute.model(LocalChatRoute.modelID("qwen35")))
+        var calls = [String]()
+        let loop = PiLoop(provider: .custom, model: model, sessionID: "local-tool-contract",
+                          tools: Harness.phoneTools + [Harness.findApp, Harness.finishTask],
+                          localGenerate: { prompt, instructions in await inference.next(prompt, instructions) }) { call in
+            calls.append(call.name)
+            switch call.name {
+            case "find_app":
+                XCTAssertTrue(call.arguments.contains("Calculator"))
+                return .init(text: "Installed: com.apple.calculator", jpeg: nil, isError: false)
+            case "do":
+                XCTAssertTrue(call.arguments.contains("com.apple.calculator"))
+                XCTAssertTrue(call.arguments.contains("intent"))
+                return .init(text: "sent; foreground Calculator", jpeg: nil, isError: false)
+            case "look":
+                return .init(text: "Calculator current screen verified; element 7", jpeg: nil, isError: false)
+            case "finish_task":
+                XCTAssertTrue(call.arguments.contains("success"))
+                return .init(text: "Task result recorded.", jpeg: nil, isError: false)
+            default:
+                XCTFail("Unexpected tool: \(call.name)")
+                return .init(text: "unexpected", jpeg: nil, isError: true)
+            }
+        }
+        var reply = ""
+        let outcome = await loop.run("Open Calculator", instructions: "Use the tools and verify.", maxTurns: 8,
+                                     includeMemoryAttribution: false, resultCardMode: .none) { reply += $0 }
+        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(calls, ["find_app", "do", "look", "finish_task"])
+        XCTAssertTrue(reply.contains("Calculator verified"))
+        let prompts = await inference.prompts
+        XCTAssertEqual(prompts.count, 5)
+        guard prompts.count == 5 else { return }
+        XCTAssertTrue(prompts[1].contains("Installed: com.apple.calculator"))
+        XCTAssertTrue(prompts[2].contains("foreground Calculator"))
+        XCTAssertTrue(prompts[3].contains("current screen verified"))
+        XCTAssertTrue(prompts[4].contains("Task result recorded."))
+    }
+
+    @MainActor
+    func testRealAgentRejectsInvalidSchemaAndReceivesToolFailure() async throws {
+        let inference = ScriptedLocalInference([
+            #"{"tool":"do","arguments":{"intent":"Open Calculator"}}"#,
+            #"{"tool":"do","arguments":{"intent":"Open Calculator","actions":[{"launch":"com.apple.calculator"}]}}"#,
+            #"{"tool":"look","arguments":{"full":true}}"#,
+            #"{"reply":"The app could not be opened."}"#
+        ])
+        let model = try XCTUnwrap(LocalChatRoute.model(LocalChatRoute.modelID("qwen35")))
+        var calls = [String]()
+        let loop = PiLoop(provider: .custom, model: model, sessionID: "local-invalid-arguments",
+                          tools: Harness.phoneTools,
+                          localGenerate: { prompt, instructions in await inference.next(prompt, instructions) }) { call in
+            calls.append(call.name)
+            if call.name == "do" {
+                return .init(text: "not_sent: launch failed", jpeg: nil, isError: true)
+            }
+            return .init(text: "Home Screen remains foreground", jpeg: nil, isError: false)
+        }
+        let outcome = await loop.run("Open Calculator", instructions: "Never claim a failed action succeeded.", maxTurns: 6) { _ in }
+        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(calls, ["do", "look"], "Missing required actions must never reach the phone")
+        let prompts = await inference.prompts
+        XCTAssertEqual(prompts.count, 4)
+        if prompts.count == 4 {
+            XCTAssertTrue(prompts[2].contains("not_sent: launch failed"))
+            XCTAssertTrue(prompts[3].contains("Home Screen remains foreground"))
+        }
+    }
+
+    @MainActor
+    func testRealAgentStopsWhenOwnerDeclinesAutomation() async throws {
+        let inference = ScriptedLocalInference([
+            #"{"tool":"do","arguments":{"intent":"Open Calculator","actions":[{"launch":"com.apple.calculator"}]}}"#,
+            #"{"tool":"look","arguments":{}}"#
+        ])
+        let model = try XCTUnwrap(LocalChatRoute.model(LocalChatRoute.modelID("qwen35")))
+        var calls = [String]()
+        let loop = PiLoop(provider: .custom, model: model, sessionID: "local-denied",
+                          tools: Harness.phoneTools,
+                          localGenerate: { prompt, instructions in await inference.next(prompt, instructions) }) { call in
+            calls.append(call.name)
+            return .init(text: "Owner declined", jpeg: nil, isError: true, automationAuthorizationDeclined: true)
+        }
+        let outcome = await loop.run("Open Calculator", instructions: "Respect owner authorization.", maxTurns: 4) { _ in }
+        XCTAssertEqual(outcome, .authorizationDeclined)
+        XCTAssertEqual(calls, ["do"])
+    }
+}
+
+private actor ScriptedLocalInference {
+    private var replies: [String]
+    private(set) var prompts: [String] = []
+    var count: Int { prompts.count }
+
+    init(_ replies: [String]) { self.replies = replies }
+
+    func next(_ prompt: String, _ instructions: String) -> String? {
+        prompts.append(prompt)
+        return replies.isEmpty ? nil : replies.removeFirst()
     }
 }

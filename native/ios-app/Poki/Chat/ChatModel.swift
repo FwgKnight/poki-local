@@ -1069,17 +1069,26 @@ final class ChatModel {
 
     /// A confirmed app-profile run uses the same task lifecycle and permission-gated do tool as Chat.
     /// No PiLoop or cloud model is constructed. A stale, changed, or incompatible routine fails closed.
-    func runAppRoutine(bundle: String, name: String) {
+    func runAppRoutine(bundle: String, name: String, workflow: AppWorkflow? = nil) {
         guard kind == .poki, !running, Self.delegatedBusy == nil, !app.drivesDuoCompanion,
               store.isInitialReady, app.signer.installMessage == nil,
-              AppRoutinePolicy.permits(bundle),
-              let skill = RoutineStore.shared.routine(named: name),
-              AppRoutinePolicy.eligible(skill, bundle: bundle) else {
+              AppRoutinePolicy.permits(bundle), workflow?.valid != false else {
             add(.note(.problem("Routine is unavailable or another task is active.")))
             return
         }
+        let names = workflow?.stages.map(\.skill) ?? [name]
+        var snapshots: [String: Skill] = [:]
+        for selected in names {
+            guard let saved = RoutineStore.shared.routine(named: selected),
+                  AppRoutinePolicy.eligible(saved, bundle: bundle) else {
+                add(.note(.problem("A saved routine needs review before playback.")))
+                return
+            }
+            snapshots[selected] = saved
+        }
+        let approvedSkills = snapshots
         expireAskingQuestions()
-        let text = "Run saved routine: \(name)"
+        let text = workflow == nil ? "Run saved routine: \(name)" : "Run local game workflow"
         let you = ChatEntry(.you(text, delivered: false))
         entries.append(you)
         planID = nil; noteID = nil; cardID = nil; modelPlan = nil
@@ -1107,10 +1116,14 @@ final class ChatModel {
                     var outcome: PiLoop.Outcome = .failed("The routine or installed app could not be verified.")
                     if let inventory = await InstalledApps.shared.list(), inventory.fresh,
                        inventory.apps.contains(where: { $0.id == bundle }),
-                       AppRoutinePolicy.permits(bundle), RoutineStore.shared.routine(named: name) == skill,
+                       AppRoutinePolicy.permits(bundle),
+                       approvedSkills.allSatisfy({ RoutineStore.shared.routine(named: $0.key) == $0.value }),
                        self.runToken == token, !self.stopAsked, !Task.isCancelled {
                         outcome = await self.openApp(bundle, token: token)
                         if outcome == .done, self.runToken == token, !self.stopAsked, !Task.isCancelled {
+                            if let workflow {
+                                outcome = await self.playWorkflow(workflow, bundle: bundle, approved: approvedSkills, token: token)
+                            } else {
                             let args: JSON = ["actions": [["run": .string(name)]]]
                             let answer = await self.perform(ToolCall(id: UUID().uuidString, name: "do", arguments: args.serialized()))
                             if self.stopAsked || Task.isCancelled { outcome = .stopped }
@@ -1119,6 +1132,7 @@ final class ChatModel {
                             else if answer.isError || !answer.replayedSkills.contains(name) {
                                 outcome = .failed("Saved routine stopped or could not be verified. Review the saved steps before retrying.")
                             } else { outcome = .done }
+                            }
                         }
                     }
                     guard self.runToken == token else {
@@ -1126,7 +1140,7 @@ final class ChatModel {
                         return
                     }
                     if outcome == .done {
-                        let summary = "Saved routine completed: \(name)"
+                        let summary = workflow == nil ? "Saved routine completed: \(name)" : "Local game workflow completed."
                         self.recordTaskResult(TaskResult(success: true, summary: summary))
                         self.add(.poki(summary))
                     }
@@ -1137,6 +1151,85 @@ final class ChatModel {
                 }
             }
         }
+    }
+
+
+    /// Screen-guarded workflow: wait for a unique user-defined live state at each transition.
+    /// No PiLoop, repair, speculative tap, or automatic retry of a delivered action.
+    private func playWorkflow(_ workflow: AppWorkflow, bundle: String, approved: [String: Skill], token: Int) async -> PiLoop.Outcome {
+        awaitingModel = false
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(workflow.maxMinutes * 60))
+        var stageDeadline = min(deadline, clock.now.advanced(by: .seconds(workflow.timeoutMinutes * 60)))
+        var expected: Int? = workflow.resume ? nil : 0
+        var previous: Int?
+        var completed = 0
+        var pendingCycle = false
+        let limit = workflow.repeats == 0 ? 1000 : workflow.repeats
+        func stopped() -> Bool {
+            runToken != token || stopAsked || Task.isCancelled || PhoneOperationCancellation.stopped
+        }
+        func fail(_ reason: String) -> PiLoop.Outcome {
+            AppWorkflow.checkpoint(bundle, stage: expected.map { workflow.stages[$0].title } ?? "Recognize screen", cycles: completed, phase: reason)
+            return .failed(reason)
+        }
+        while !stopped() {
+            guard AppRoutinePolicy.permits(bundle) else { return fail("Playback permission removed.") }
+            guard clock.now < deadline, clock.now < stageDeadline else { return fail("Workflow time limit reached; inspect the current screen before restarting.") }
+            // Do not append every periodic screen read to conversation history.
+            let answer = await performCall(ToolCall(id: UUID().uuidString, name: "look", arguments: "{\"full\":true}"))
+            if stopped() { break }
+            if answer.automationAuthorizationDeclined { return .authorizationDeclined }
+            if answer.manualUnlockRequired { return .manualUnlockRequired }
+            guard !answer.isError, !answer.waitingForOwner, answer.readApp == bundle else {
+                return fail("Target app or authorized screen read could not be verified.")
+            }
+            let matches = workflow.matches(screen: answer.screen, app: answer.readApp, bundle: bundle)
+            if matches.count > 1 { return fail("Multiple workflow states matched. Refine their screen markers.") }
+            if let index = matches.first, expected == nil || expected == index {
+                guard clock.now < deadline, clock.now < stageDeadline else { return fail("Workflow time limit reached.") }
+                if pendingCycle {
+                    completed += 1
+                    pendingCycle = false
+                    AppWorkflow.checkpoint(bundle, stage: workflow.stages[index].title, cycles: completed, phase: "Cycle verified")
+                    if completed >= limit { return .done }
+                }
+                let stage = workflow.stages[index]
+                guard let snapshot = approved[stage.skill],
+                      let live = RoutineStore.shared.routine(named: stage.skill),
+                      AppRoutinePolicy.eligible(live, bundle: bundle),
+                      live.app == snapshot.app, live.steps == snapshot.steps,
+                      live.expect == snapshot.expect, live.read == snapshot.read,
+                      live.params == snapshot.params,
+                      AppRoutinePolicy.permits(bundle), !stopped() else {
+                    return fail("A saved routine changed or needs review.")
+                }
+                // Persist BEFORE input. On interruption this is a diagnostic, never permission to repeat.
+                AppWorkflow.checkpoint(bundle, stage: stage.title, cycles: completed, phase: "Executing; outcome not yet verified")
+                let args: JSON = ["actions": [["run": .string(stage.skill)]]]
+                let result = await perform(ToolCall(id: UUID().uuidString, name: "do", arguments: args.serialized()))
+                awaitingModel = false
+                if stopped() { break }
+                if result.automationAuthorizationDeclined { return .authorizationDeclined }
+                if result.manualUnlockRequired { return .manualUnlockRequired }
+                guard !result.isError, !result.waitingForOwner, result.replayedSkills.contains(stage.skill) else {
+                    return fail("Saved stage stopped or was not verified; no automatic retry.")
+                }
+                previous = index
+                pendingCycle = index == workflow.stages.count - 1
+                let next = pendingCycle ? workflow.loopStart : index + 1
+                expected = next
+                stageDeadline = min(deadline, clock.now.advanced(by: .seconds(workflow.timeoutMinutes * 60)))
+                AppWorkflow.checkpoint(bundle, stage: workflow.stages[next].title, cycles: completed, phase: "Waiting for next screen")
+            } else if let observed = matches.first, observed != previous {
+                return fail("Unexpected known stage; inspect the current screen before continuing.")
+            }
+            do {
+                try await Task.sleep(for: .seconds(workflow.pollSeconds))
+            } catch { break }
+        }
+        AppWorkflow.checkpoint(bundle, stage: expected.map { workflow.stages[$0].title } ?? "Recognize screen", cycles: completed, phase: "Stopped; verify the screen on resume")
+        return .stopped
     }
 
     private func openApp(_ bundle: String, token: Int) async -> PiLoop.Outcome {

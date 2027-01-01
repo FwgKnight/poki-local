@@ -1067,6 +1067,78 @@ final class ChatModel {
         }
     }
 
+    /// A confirmed app-profile run uses the same task lifecycle and permission-gated do tool as Chat.
+    /// No PiLoop or cloud model is constructed. A stale, changed, or incompatible routine fails closed.
+    func runAppRoutine(bundle: String, name: String) {
+        guard kind == .poki, !running, Self.delegatedBusy == nil, !app.drivesDuoCompanion,
+              store.isInitialReady, app.signer.installMessage == nil,
+              AppRoutinePolicy.permits(bundle),
+              let skill = RoutineStore.shared.routine(named: name),
+              AppRoutinePolicy.eligible(skill, bundle: bundle) else {
+            add(.note(.problem("Routine is unavailable or another task is active.")))
+            return
+        }
+        expireAskingQuestions()
+        let text = "Run saved routine: \(name)"
+        let you = ChatEntry(.you(text, delivered: false))
+        entries.append(you)
+        planID = nil; noteID = nil; cardID = nil; modelPlan = nil
+        taskRequestID = you.id
+        taskApp = nil
+        taskApps = TaskApps()
+        taskRequest = text
+        toolRoute = nil
+        usesSplitView = false
+        splitViewSession = nil
+        taskAsks = false
+        running = true; awaitingModel = false; stopAsked = false
+        runToken += 1
+        let token = runToken
+        let runSession = sessionID
+        let previous = task
+        task = Task { [weak self] in
+            await previous?.value
+            guard let self, self.runToken == token, !Task.isCancelled else { return }
+            await AppRoutinePolicy.$deterministic.withValue(true) {
+                await PhoneOperationCancellation.$automation.withValue(self.app.host.automationCancellation) {
+                    let localTask = "\(runSession)#\(token)"
+                    let capture = await self.began("routine", .custom, "deterministic", task: text, countedScroll: nil, isRetry: false)
+                    defer { self.app.chatCaptureTaskEnded(capture) }
+                    var outcome: PiLoop.Outcome = .failed("The routine or installed app could not be verified.")
+                    if let inventory = await InstalledApps.shared.list(), inventory.fresh,
+                       inventory.apps.contains(where: { $0.id == bundle }),
+                       AppRoutinePolicy.permits(bundle), RoutineStore.shared.routine(named: name) == skill,
+                       self.runToken == token, !self.stopAsked, !Task.isCancelled {
+                        outcome = await self.openApp(bundle, token: token)
+                        if outcome == .done, self.runToken == token, !self.stopAsked, !Task.isCancelled {
+                            let args: JSON = ["actions": [["run": .string(name)]]]
+                            let answer = await self.perform(ToolCall(id: UUID().uuidString, name: "do", arguments: args.serialized()))
+                            if self.stopAsked || Task.isCancelled { outcome = .stopped }
+                            else if answer.automationAuthorizationDeclined { outcome = .authorizationDeclined }
+                            else if answer.manualUnlockRequired { outcome = .manualUnlockRequired }
+                            else if answer.isError || !answer.replayedSkills.contains(name) {
+                                outcome = .failed("Saved routine stopped or could not be verified. Review the saved steps before retrying.")
+                            } else { outcome = .done }
+                        }
+                    }
+                    guard self.runToken == token else {
+                        self.app.finishTask(switching: false, localTask: localTask)
+                        return
+                    }
+                    if outcome == .done {
+                        let summary = "Saved routine completed: \(name)"
+                        self.recordTaskResult(TaskResult(success: true, summary: summary))
+                        self.add(.poki(summary))
+                    }
+                    self.ended(outcome, delivered: you.id, localTask: localTask)
+                    self.logEnd("routine", outcome: outcome, session: runSession, text: text, stopped: outcome == .stopped)
+                    self.running = false; self.awaitingModel = false
+                    self.lastOutcome = outcome
+                }
+            }
+        }
+    }
+
     private func openApp(_ bundle: String, token: Int) async -> PiLoop.Outcome {
         guard runToken == token, !stopAsked, !PhoneOperationCancellation.stopped else { return .stopped }
         let args: JSON = ["actions": [["launch": .string(bundle)]]]

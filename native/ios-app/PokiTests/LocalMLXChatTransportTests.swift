@@ -19,6 +19,25 @@ final class LocalMLXChatTransportTests: XCTestCase {
         XCTAssertTrue(text.contains("[DONE]"))
     }
 
+    func testExactQwenToolWrapperAndJSONFence() throws {
+        let call = #"<tool_call>{"name":"look","arguments":{"full":true}}</tool_call>"#
+        let output = try LocalMLXChatTransport.response(call, allowed: ["look"], model: "local")
+        XCTAssertTrue(String(decoding: output, as: UTF8.self).contains("tool_calls"))
+        let fence = "```json\n" + #"{"reply":"hello"}"# + "\n```"
+        XCTAssertNoThrow(try LocalMLXChatTransport.response(fence, allowed: [], model: "local"))
+        XCTAssertThrowsError(try LocalMLXChatTransport.response(call, allowed: [], model: "local"))
+        XCTAssertThrowsError(try LocalMLXChatTransport.response(call + call, allowed: ["look"], model: "local"))
+    }
+
+    func testToolSchemaPreserved() throws {
+        let body = Data(#"{"messages":[{"role":"system","content":"Keep approvals."}],"tools":[{"type":"function","function":{"name":"do","description":"Act with approval","parameters":{"type":"object","properties":{"actions":{"type":"array"}}}}}]}"#.utf8)
+        let (prompt, allowed) = try LocalMLXChatTransport.prompt(body)
+        XCTAssertEqual(allowed, ["do"])
+        XCTAssertTrue(prompt.contains("actions"))
+        XCTAssertTrue(prompt.contains("Keep approvals."))
+        XCTAssertTrue(prompt.contains("Act with approval"))
+    }
+
     func testInvalidOutputFailsClosed() {
         for output in ["not JSON", #"{"tool":"unknown","arguments":{}}"#, #"{"tool":"look","arguments":[]}"#, #"{"tool":"look","arguments":{},"reply":"extra"}"#] {
             XCTAssertThrowsError(try LocalMLXChatTransport.response(output, allowed: ["look"], model: "local"))

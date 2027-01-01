@@ -366,6 +366,7 @@ final class ChatModel {
     /// Bundle IDs returned by `find_app` during the current task, allowed as option app icons.
     private var taskFoundApps: Set<String> = []
     private var taskRequest = ""
+    private var taskUsesLocalModel = false
     private enum ToolRoute { case app, web }
     private var toolRoute: ToolRoute?
     private var usesSplitView = false
@@ -835,7 +836,7 @@ final class ChatModel {
         }
         let runSession = sessionID
         let model = ModelKeys.selectedModel
-        let quickRequest = SpeedOptions.instant && kind == .poki && asking && !again && !inSplitView && !app.hasVisibleDuoCompanion
+        let quickRequest = !LocalChatRoute.active && SpeedOptions.instant && kind == .poki && asking && !again && !inSplitView && !app.hasVisibleDuoCompanion
             && replyingTo == nil && continuation == nil && countedScroll == nil && thumbnails.isEmpty && documents.isEmpty && lastImages.isEmpty
             && !Self.direct ? QuickRequest.match(text) : nil
         // The first message names the chat: a few words from the chat's own model, in the background.
@@ -987,7 +988,7 @@ final class ChatModel {
                 AppLog.shared.add("chat", "workspace planning confirmed the requested Split View apps")
             }
             let loop = modelLoop(provider: prepared.provider, model: piModel, inSplitView: splitSession != nil, sessionID: prepared.runSession)
-            let outcome: PiLoop.Outcome
+            var outcome: PiLoop.Outcome
             if let request = prepared.quickRequest, splitSession == nil, !app.drivesDuoCompanion {
                 let reply: String
                 switch request {
@@ -1005,9 +1006,15 @@ final class ChatModel {
             } else {
                 outcome = await runModel(loop, prepared: prepared, splitSession: splitSession, timing: timing, token: token)
             }
+            if runToken == token, piModel.provider == LocalChatRoute.provider,
+               outcome == .done, LocalMLXChatTransport.requiresPhoneAction(prepared.message),
+               taskResult == nil, !taskCalls.contains(where: { $0.name == Harness.askUser.name && $0.ok }) {
+                outcome = .failed("Local model ended without verifying the requested phone action. Check Chat diagnostics.")
+            }
+            let finalOutcome = outcome
             if let splitSession {
-                await app.finishSplitViewTask(localSession: splitSession, authorizationDeclined: outcome == .authorizationDeclined || outcome == .manualUnlockRequired) {
-                    self.runToken != token || Task.isCancelled || outcome == .stopped
+                await app.finishSplitViewTask(localSession: splitSession, authorizationDeclined: finalOutcome == .authorizationDeclined || finalOutcome == .manualUnlockRequired) {
+                    self.runToken != token || Task.isCancelled || finalOutcome == .stopped
                 }
             }
             let current = runToken == token
@@ -1045,8 +1052,9 @@ final class ChatModel {
         offeredMemories = context.notes
         // Connectors: the accounts used automatically and those the message mentions with @.
         let mentioned = ConnectorTools.mentioned(in: prepared.message)
-        if !LocalChatRoute.active { await ConnectorTools.prepare(mentioned) }
-        loop.connectorTools = splitSession != nil || LocalChatRoute.active ? [] : ConnectorTools.tools(mentioned: mentioned) { [weak self] connector, summary, always in
+        let localRoute = loop.model.provider == LocalChatRoute.provider
+        if !localRoute { await ConnectorTools.prepare(mentioned) }
+        loop.connectorTools = splitSession != nil || localRoute ? [] : ConnectorTools.tools(mentioned: mentioned) { [weak self] connector, summary, always in
             await self?.app.clearConnectorStep(connector: connector, summary: summary, always: always) ?? false
         }
         let instructions = [context.text, restoredContext, prepared.continuation,
@@ -1390,6 +1398,7 @@ final class ChatModel {
                        countedScroll: MessageScroll?, isRetry: Bool, splitViewSession: String? = nil) async -> UUID {
         let taskID = UUID()
         captureTaskID = taskID
+        taskUsesLocalModel = model.hasPrefix(LocalChatRoute.prefix)
         taskStart = Date(); toolCalls = 0; taskResult = nil; taskText = task
         countedScrollReplyQuestion = nil
         pendingCountedScroll = nil
@@ -1932,6 +1941,11 @@ final class ChatModel {
             guard var result = try? JSONDecoder().decode(TaskResult.self, from: Data(call.arguments.utf8)) else {
                 return PokiCore.ToolAnswer(text: Harness.invalidResult, jpeg: nil, isError: true)
             }
+            if taskUsesLocalModel, result.success,
+               LocalMLXChatTransport.requiresPhoneAction(taskRequest),
+               !taskCalls.contains(where: { $0.name == "do" && $0.ok }) {
+                return .init(text: "No successful phone action has been recorded. Use do and verify the result before finish_task(success=true).", jpeg: nil, isError: true)
+            }
             if var scroll = messageScroll {
                 if result.success && !scroll.verifiedTarget(in: messageScreen, pane: messagePane) {
                     let answer = scroll.rejectCompletion()
@@ -1964,7 +1978,8 @@ final class ChatModel {
                 self.recordMemoryUse(ids)
             })
         case "find_app":
-            let found = await InstalledApps.shared.findResult(name: args["name"] as? String, purpose: args["purpose"] as? String)
+            let found = await InstalledApps.shared.findResult(name: args["name"] as? String, purpose: args["purpose"] as? String,
+                                                              allowStoreSearch: !taskUsesLocalModel)
             for id in found.bundleIDs {
                 taskFoundApps.insert(id.lowercased())
                 if let resolved = AppIconStore.bundleID(id) {

@@ -46,4 +46,45 @@ final class AppRoutinePolicyTests: XCTestCase {
         }
         XCTAssertFalse(AppRoutinePolicy.deterministic)
     }
+
+    func testWorkflowRecognizesOnlyMatchingAppAndAllMarkers() {
+        var workflow = AppWorkflow()
+        workflow.stages = [
+            .init(title: "Guild", markers: "Guild\nSelect map", skill: "Select map"),
+            .init(title: "Report", markers: "Battle report\nContinue", skill: "Close reports")
+        ]
+        XCTAssertTrue(workflow.valid)
+        XCTAssertEqual(workflow.matches(screen: "GUILD Select Map", app: "game", bundle: "game"), [0])
+        XCTAssertEqual(workflow.matches(screen: "Guild", app: "game", bundle: "game"), [])
+        XCTAssertEqual(workflow.matches(screen: "Battle report Continue", app: "other", bundle: "game"), [])
+        XCTAssertEqual(workflow.matches(screen: "Guild Select map Battle report Continue", app: "game", bundle: "game"), [0, 1])
+        XCTAssertEqual(workflow.matches(screen: nil, app: "game", bundle: "game"), [])
+    }
+
+    func testWorkflowLimitsAndPersistenceArePerApp() throws {
+        let domain = "workflow-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        var workflow = AppWorkflow()
+        workflow.stages = [
+            .init(title: "Map", markers: "Choose map", skill: "Open map"),
+            .init(title: "Results", markers: "Battle report", skill: "Dismiss report")
+        ]
+        workflow.repeats = 0
+        XCTAssertTrue(workflow.valid)
+        workflow.save("game-a", defaults: defaults)
+        XCTAssertEqual(AppWorkflow.load("game-a", defaults: defaults), workflow)
+        XCTAssertFalse(AppWorkflow.load("game-b", defaults: defaults).valid)
+        workflow.pollSeconds = 1
+        XCTAssertFalse(workflow.valid)
+        workflow.pollSeconds = 10
+        workflow.maxMinutes = 121
+        XCTAssertFalse(workflow.valid)
+        workflow.maxMinutes = 30
+        workflow.loopStart = 1
+        XCTAssertFalse(workflow.valid)
+        workflow.loopStart = 0
+        workflow.stages[0].markers = " "
+        XCTAssertFalse(workflow.valid)
+    }
 }

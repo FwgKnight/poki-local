@@ -107,6 +107,7 @@ enum QuickFixes {
 
     /// The decider PokiCore asks, read at each run: nil while the pick is Off or cannot run.
     static var decider: Decider? {
+        guard !AppRoutinePolicy.deterministic else { return nil }
         switch choice {
         case .none: return nil
         case .apple: return OnDeviceDecisions.apple

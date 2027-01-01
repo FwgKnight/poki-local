@@ -1,0 +1,20 @@
+name: Poki Local - regression suite
+on:
+  push:
+    branches: [local-chat]
+    paths:
+      - 'native/ios-app/**'
+      - '.github/workflows/poki-local-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: poki-local-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  upstream-regression:
+    uses: ./.github/workflows/ios-app.yml
+    with:
+      version: '0.5.7'
+      build: ${{ format('{0}', github.run_number) }}
+      ref: ${{ github.sha }}

@@ -433,6 +433,7 @@ final class PiLoop {
 
     init(provider: ModelProvider, model: Model, sessionID: String, tools: [ToolSpec], inSplitView: Bool = false, carrying messages: [AgentMessage] = [],
          requestOptions: RequestOptions = .standard,
+         localGenerate: LocalMLXChatTransport.Generate? = nil,
          perform: @escaping @MainActor (ToolCall) async -> PokiCore.ToolAnswer) {
         self.provider = provider
         self.model = model
@@ -521,7 +522,7 @@ final class PiLoop {
                                                                 resultCardMode: .all),
                                      messages: messages),
             streamFn: { model, transcript, options in
-                if provider.signsIn, options.apiKey == nil { throw ChatGPTAccount.SignInRequired() }
+                if model.provider != LocalChatRoute.provider, provider.signsIn, options.apiKey == nil { throw ChatGPTAccount.SignInRequired() }
                 // API credentials may have suspended after prepareRequest. Recheck at
                 // the last request boundary too; never add a tool the live context lacks.
                 let revision = HistoryCapture.agentQueryRevision
@@ -547,7 +548,7 @@ final class PiLoop {
                     guard let choice = LocalChatRoute.choiceID(model.id) else { throw LocalMLXChatTransport.Failure.unavailable }
                     var local = options
                     local.apiKey = "local-only"
-                    local.httpClient = LocalMLXChatTransport(choice: choice)
+                    local.httpClient = localGenerate.map { LocalMLXChatTransport(choice: choice, generate: $0) } ?? LocalMLXChatTransport(choice: choice)
                     local.maxRetries = 0
                     local.sessionId = nil
                     return try streamSimple(model: model, context: Context(messages: messages), options: local)
@@ -705,8 +706,13 @@ final class PiLoop {
         let failure = Box()
         let agent = self.agent
         let gate = self.gate
+        let localRoute = model.provider == LocalChatRoute.provider
         let unsubscribe = agent.subscribe { event, _ in
             switch event {
+            case .toolExecutionStart(_, let name, _) where localRoute:
+                await MainActor.run { AppLog.shared.trace("Agent: validating tool \(name)") }
+            case .toolExecutionEnd(_, let name, _, let isError, let duration) where localRoute:
+                await MainActor.run { AppLog.shared.trace("Agent: \(name) \(isError ? "rejected or failed" : "returned"), \(duration ?? 0)ms") }
             case .turnStart:
                 timing?.beginTurn()
                 if turns.increment() > maxTurns { gate.end(.overTurns) }
@@ -758,6 +764,9 @@ final class PiLoop {
             }
             // The owner's message goes again with the next one, as with the direct clients.
             _ = agent.dropTrailingErroredAssistant()
+            if model.provider == LocalChatRoute.provider {
+                return .failed(message.isEmpty ? "Local model stopped without a response. Check Chat diagnostics." : message)
+            }
             return .failed(seen?.transportIssue?.words ?? Self.words(message, provider: provider))
         }
         if let summary = terminalBox.currentSummary {

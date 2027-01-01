@@ -132,9 +132,11 @@ struct ComposerTaskSettings: View {
     @ViewBuilder private var modelOptions: some View {
         let _ = modelVersion
         let storage = model.storage
+        let localChoices = LocalModels.available(for: .chat)
         let providers = ModelProvider.allCases.filter {
             ModelAccounts.isSetUp($0, storage: storage) && ModelAccounts.canChat($0)
         }
+        if previewSelection == nil { localModels(localChoices, storage: storage) }
         #if DEBUG && targetEnvironment(simulator)
         if previewSelection != nil {
             modelGroup(AppLocalization.text(LocalizedStringResource("ChatGPT Subscription")),
@@ -156,9 +158,53 @@ struct ComposerTaskSettings: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("composer.model.setup")
         } footer: {
-            if providers.isEmpty, previewSelection == nil {
-                Text("Poki needs a model account before it can reply.")
+            if providers.isEmpty, localChoices.isEmpty, previewSelection == nil {
+                Text("Choose a downloaded local model or add a model account before Poki can reply.")
                     .settingsFooter()
+            }
+        }
+    }
+
+    /// The composer and Settings use the same route selection. A visible but unavailable
+    /// download never changes the active model or silently replaces its weights.
+    @ViewBuilder private func localModels(_ available: [LocalModel], storage: PokiStorage) -> some View {
+        if BacktapeModel.offered {
+            Section {
+                ForEach(BacktapeModel.choices) { choice in
+                    let pick = LocalModel.downloaded(choice.id)
+                    let ready = available.contains(pick)
+                    let selected = ModelPicks.current(.chat, storage: storage) == .local(pick)
+                    let downloaded = BacktapeModel.shared.ready && BacktapeModel.shared.choice.id == choice.id
+                    Button {
+                        if ready {
+                            ModelPicks.pick(.local(pick), for: .chat, storage: storage)
+                            dismiss()
+                        } else {
+                            openModelSetup()
+                        }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: choice.name)
+                                if ready {
+                                    Text("Downloaded · On this iPhone").font(.caption).foregroundStyle(.secondary)
+                                } else if downloaded {
+                                    Text("Enable for Chat in Models").font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text("Not downloaded").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            selectionMark(selected)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("composer.model.local.\(choice.id)")
+                }
+            } header: {
+                Text("Local").settingsHeader()
             }
         }
     }
@@ -195,7 +241,7 @@ struct ComposerTaskSettings: View {
                         if previewSelection != nil {
                             previewSelection = selection
                         } else {
-                            ModelKeys.choose(provider, model: choice.id, in: storage)
+                            ModelPicks.pick(.account(provider, choice.id), for: .chat, storage: storage)
                         }
                         dismiss()
                     } label: {

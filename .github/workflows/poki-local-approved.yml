@@ -1,15 +1,39 @@
 name: Poki Local - approved regression and IPA
 on:
   workflow_dispatch:
+  push:
+    branches: [local-debug]
+    paths: ['.github/workflows/poki-local-approved.yml']
 permissions:
   contents: read
+concurrency:
+  group: poki-local-approved-macos
+  cancel-in-progress: false
 jobs:
-  fork-unit-tests:
+  regression-and-candidate:
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@v4
+      - name: Select pinned stable Xcode
+        run: |
+          set -euo pipefail
+          python3 scripts/release/release-toolchain.py select-xcode --manifest config/release-toolchain.json --format github-output > /tmp/poki-toolchain
+          sudo xcode-select -s "$(sed -n 's/^developer-dir=//p' /tmp/poki-toolchain)"
+          python3 scripts/release/release-toolchain.py verify-env --manifest config/release-toolchain.json --format markdown
+          metal_status="$(xcrun metal --version 2>&1 || true)"
+          if grep -Eq 'missing Metal Toolchain|unable to find utility' <<< "$metal_status"; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+      - name: Memory persistence and normalization tests
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          swift test --package-path native/ios/PokiCore --filter 'MemoryImportNoteLimitTests|MemoryNormalizationTests' 2>&1 | tee build/memory-tests.log
+          grep -Eq 'Executed 9 tests, with 0 failures' build/memory-tests.log
       - name: Build simulator launcher and generate project
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           native/launcher/fetch-idevice.sh
@@ -20,37 +44,42 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec native/ios-app/project.yml
       - name: Fork-specific regression tests
+        timeout-minutes: 45
         run: |
           set -euo pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; phones=[x for r,v in d.items() if "iOS" in r for x in v if x["name"].startswith("iPhone")]; print(phones[-1]["udid"])')
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; phones=[x for r,v in d.items() if r.endswith(".iOS-27-2") for x in v if x["name"].startswith("iPhone")]; assert phones, "Expected iOS 27.2 simulator unavailable"; print(next((x["udid"] for x in phones if "Pro Max" in x["name"]), phones[0]["udid"]))')
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           mkdir -p build
           xcodebuild test -project native/ios-app/Poki.xcodeproj -scheme Poki -configuration Debug \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim -parallel-testing-enabled NO \
             -only-testing:PokiTests/LocalMLXChatTransportTests \
             -only-testing:PokiTests/AppRoutinePolicyTests \
             -only-testing:PokiTests/ModelUsesTests \
-            -only-testing:PokiTests/InstalledAppFreshnessTests CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/fork-tests.log
+            -only-testing:PokiTests/InstalledAppFreshnessTests CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= 2>&1 | tee build/fork-tests.log
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          log = Path('build/fork-tests.log').read_text(errors='replace')
+          for suite, expected in {'LocalMLXChatTransportTests':18, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5}.items():
+              passed = set(re.findall(r"Test Case '-\[[^\]]*\b" + suite + r" (test\w+)\]' passed", log))
+              if len(passed) < expected:
+                  raise SystemExit(f'{suite}: only {len(passed)}/{expected} required tests reported passing')
+              print(f'{suite}: {len(passed)} verified passing tests')
+          PY
+          xcrun simctl shutdown "$UDID" || true
+          rm -rf build/sim native/launcher/target/aarch64-apple-ios-sim
+          df -h .
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fork-unit-test-log
-          path: build/fork-tests.log
-  memory-core-tests:
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: Memory persistence and normalization tests
-        run: swift test --package-path native/ios/PokiCore --filter 'MemoryImportNoteLimitTests|MemoryNormalizationTests'
-  candidate:
-    needs: [fork-unit-tests, memory-core-tests]
-    runs-on: xcode-27
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
+          name: regression-logs
+          path: |
+            build/fork-tests.log
+            build/memory-tests.log
+          retention-days: 7
       - name: Build unsigned external IPA using upstream pinned toolchain
+        timeout-minutes: 90
         uses: ./.github/actions/build-ipa
         with:
           version: '0.5.7'
@@ -61,3 +90,4 @@ jobs:
           name: Poki-Local-unsigned-candidate
           path: out/
           if-no-files-found: error
+          retention-days: 7

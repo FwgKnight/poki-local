@@ -582,7 +582,9 @@ public final class SkillStore: @unchecked Sendable {
     public static let schema = "poki.agent-backup/2"
     static let supportedSchemas: Set<String> = ["poki.agent-backup/1", "poki.agent-backup/2"]
     public static let backupName = "poki-agent-backup.json"
-    static let maxNotes = 50, maxSkills = 200, maxRuns = 50, maxNoteLength = 300, maxChanges = 100
+    static let maxNotes = 50, maxSkills = 200, maxRuns = 50, maxChanges = 100
+    /// Shared character limit for owner editor, storage, page lines and imports.
+    public static let maxNoteLength = 5_000
     /// Who the Memory page writes as.
     public static let owner = "owner"
     /// The names that are not an agent's: the owner, a file the owner imported or restored, and Dream.
@@ -1185,7 +1187,8 @@ public final class SkillStore: @unchecked Sendable {
 
     /// The brief goes into every task's prompt, so it stays this short (in characters); the skills
     /// tool lists the rest.
-    static let maxBriefLength = 4000
+    static let maxBriefLength = 10_000
+    private static let shortBriefLength = 4_000
 
     /// Non-stale skills ranked by current app and task terms. Unrelated skills (score 0) are omitted.
     public func matchingSkills(for task: String, apps: [String] = [], limit: Int = 12) -> [Skill] {
@@ -1245,10 +1248,15 @@ public final class SkillStore: @unchecked Sendable {
         if memoryApps.isEmpty, let inferred = Self.inferredMemoryApp(terms: terms, skills: ranked, notes: notes) {
             memoryApps.insert(inferred)
         }
-        let eligible = notes.reversed().filter { note in
+        let matchingNotes = notes.reversed().filter { note in
             note.app.map { memoryApps.contains($0.lowercased()) } ?? true
-        }.prefix(20)
-        var room = Self.maxBriefLength
+        }
+        // Owner-locked instructions take precedence over learned notes, especially long core memories.
+        let eligible = (matchingNotes.filter { $0.isLocked } + matchingNotes.filter { !$0.isLocked }).prefix(20)
+        let longest = eligible.map { $0.text.count }.max() ?? 0
+        // Keep ordinary prompts small; expand only when a longer eligible memory needs room.
+        var room = longest > 300 ? Self.maxBriefLength : Self.shortBriefLength
+        let skillBudget = min(room / 2, max(0, room - longest - 512))
         func section<Item>(_ header: String, _ items: [Item], within limit: Int, line: (Item) -> String) -> ([String], [Item]) {
             var left = min(room, limit) - header.count - 1
             var lines: [String] = []
@@ -1267,7 +1275,7 @@ public final class SkillStore: @unchecked Sendable {
         let (skillLines, _) = section(
             "Saved skills: do {run: \"name\"} replays one in a single call and stops cleanly at a screen that differs, so try a skill that fits before stepping by hand (with: {text_1: \"…\"} changes what it types). The skills tool lists, shows, edits and saves them:",
             fit,
-            within: Self.maxBriefLength / 2
+            within: skillBudget
         ) { "- \($0.briefLine)" }
         // Measure the rendered pages, including headings and summaries, before accepting a note.
         let header = "Saved memory, one page per area (About You holds everywhere, an app's page holds in that app). Apply what is relevant:"
@@ -1311,9 +1319,18 @@ public final class SkillStore: @unchecked Sendable {
                 $0.app?.lowercased() == app && !excluding.contains($0.id)
             }.prefix(8))
         }
-        let lines = notes.map { "- [\($0.id)] \($0.text)" }
         let header = "Saved memories for this app. Apply relevant memories:"
-        return TaskBrief(text: ([header] + lines).joined(separator: "\n"), notes: notes)
+        var lines = [header]
+        var included: [MemoryNote] = []
+        var remaining = Self.maxBriefLength - header.count - 1
+        for note in notes.filter({ $0.isLocked }) + notes.filter({ !$0.isLocked }) {
+            let line = "- [\(note.id)] \(note.text)"
+            guard line.count + 1 <= remaining else { continue }
+            lines.append(line)
+            included.append(note)
+            remaining -= line.count + 1
+        }
+        return TaskBrief(text: lines.joined(separator: "\n"), notes: included)
     }
 
     private static let englishStopwords: Set<String> = [

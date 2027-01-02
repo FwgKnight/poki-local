@@ -25,6 +25,17 @@ enum LocalMemoryKind: String, Codable, CaseIterable, Sendable {
     case trainingDataset = "training_dataset"
 }
 
+/// One saved step in a record's own version history. Promotion keeps the experimental entry.
+struct KnowledgeRecordRevision: Codable, Equatable, Sendable {
+    let version: Int
+    let profile: String
+    let title: String
+    let text: String
+    let tags: [String]
+    let savedAt: Date
+    let reason: String
+}
+
 struct MemoryRecord: Codable, Equatable, Sendable {
     let id: UUID
     var kind: LocalMemoryKind
@@ -46,6 +57,8 @@ struct MemoryRecord: Codable, Equatable, Sendable {
     /// Skills, macros and imported knowledge start unapproved: the owner must approve them before
     /// they can be used. No record can grant a tool permission by itself.
     var approvedForUse: Bool = true
+    /// Saved revisions owned by this record. Older records decode with an empty history.
+    var history: [KnowledgeRecordRevision] = []
 
     func validate() throws {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -69,7 +82,7 @@ struct MemoryRecord: Codable, Equatable, Sendable {
 extension MemoryRecord {
     enum CodingKeys: String, CodingKey {
         case id, kind, title, text, tags, appBundleID, importance, createdAt, updatedAt, disabled
-        case profile, schemaVersion, platform, approvedForUse
+        case profile, schemaVersion, platform, approvedForUse, history
     }
 
     /// Decodes records written before turn 14, filling the new fields with safe defaults.
@@ -89,6 +102,7 @@ extension MemoryRecord {
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? "ios"
         approvedForUse = try c.decodeIfPresent(Bool.self, forKey: .approvedForUse) ?? true
+        history = try c.decodeIfPresent([KnowledgeRecordRevision].self, forKey: .history) ?? []
     }
 }
 
@@ -655,6 +669,12 @@ final class LocalMemoryStore {
         if let reason = check(records[index]) {
             throw MemoryStoreError.promotionCheckFailed(reason)
         }
+        let previous = records[index]
+        let nextVersion = (previous.history.map(\.version).max() ?? 0) + 1
+        records[index].history.append(KnowledgeRecordRevision(
+            version: nextVersion, profile: previous.profile, title: previous.title,
+            text: previous.text, tags: previous.tags, savedAt: now(),
+            reason: "promoted from Experimental to Production"))
         records[index].profile = KnowledgeProfile.productionID
         records[index].updatedAt = now()
         rebuildIndex()

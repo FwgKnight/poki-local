@@ -1261,6 +1261,60 @@ class LocalSourceChecks(unittest.TestCase):
                          'zero preloaded knowledge', 'DragonSanGuo'):
             self.assertIn(expected, tracker)
 
+    def test_turn19_operating_modes_and_knowledge_portability(self):
+        runtime = APP / 'Runtime'
+        modes = (runtime / 'LocalOperatingModes.swift').read_text()
+        for expected in ('poki.local.operating.modes.enabled', 'poki.local.operating.mode',
+                         'enum LocalOperatingMode', 'case automatic', 'case localOnly = "local_only"',
+                         'case hybrid', 'case cloudPreferred = "cloud_preferred"',
+                         'case maximumSpeed = "maximum_speed"',
+                         'case maximumAccuracy = "maximum_accuracy"',
+                         'case batterySaver = "battery_saver"', 'case learning', 'case benchmark',
+                         'case experimental', 'case cleanSlate = "clean_slate"', 'case custom',
+                         'enum LocalModelChoicePreference', 'enum LocalVerificationLevel',
+                         'struct LocalOperatingModePolicy', 'cloudAllowed', 'modelPreference',
+                         'contextCeiling', 'learningEnabled', 'benchmarkEnabled',
+                         'deterministicFirst', 'verification: LocalVerificationLevel',
+                         'func cloudDecision(provider:', 'Nothing was sent.',
+                         'enum LocalOperatingModeStore', 'static func policy(in defaults:',
+                         'static func cloudDecision(provider:'):
+            self.assertIn(expected, modes)
+        for forbidden in ('URLSession', 'BacktapeModel', 'apiKey', 'https://'):
+            self.assertNotIn(forbidden, modes)
+        modes_tests = (ROOT / 'native/ios-app/PokiTests/LocalOperatingModeTests.swift').read_text()
+        for name in ('testDefaultModeIsAutomaticAndFlagDefaultsOff',
+                     'testEveryModeMapsAllControlledSettings',
+                     'testCustomModeUsesExplicitOverrides',
+                     'testLocalOnlyRefusesEveryCloudPathWithPlainMessage'):
+            self.assertIn(name, modes_tests)
+        self.assertIn('XCTAssertEqual(LocalOperatingMode.allCases.count, 12)', modes_tests)
+        self.assertIn('Nothing was sent.', modes_tests)
+
+        memory = (runtime / 'LocalMemoryStore.swift').read_text()
+        for expected in ('struct KnowledgeRecordRevision', 'var history: [KnowledgeRecordRevision]',
+                         'decodeIfPresent([KnowledgeRecordRevision].self',
+                         'promoted from Experimental to Production'):
+            self.assertIn(expected, memory)
+        archive = (runtime / 'LocalKnowledgeArchive.swift').read_text()
+        for expected in ('case profileMismatch(source: String, target: String)',
+                         'let sourceProfile: String?', 'sourceProfile=','allowCrossProfileImport: Bool = false',
+                         'profileMismatch(source: sourceProfile, target: store.activeProfileID)',
+                         'references unknown profile', 'source profile \\(sourceProfile) is not in archive'):
+            self.assertIn(expected, archive)
+        self.assertNotIn('imported_unknown_profile', archive,
+                         'Unknown profiles must be rejected, not silently repaired to Production')
+        backup = (runtime / 'LocalKnowledgeBackup.swift').read_text()
+        self.assertIn('allowCrossProfileImport: true', backup)
+        knowledge_tests = (ROOT / 'native/ios-app/PokiTests/LocalKnowledgeTests.swift').read_text()
+        for name in ('testExportTakenInOneProfileCannotSilentlyLandInAnotherOnImport',
+                     'testPromotedExperimentKeepsItsOwnVersionHistoryAcrossExportAndImport'):
+            self.assertIn(name, knowledge_tests)
+        self.assertIn('.profileMismatch(source: KnowledgeProfile.experimentalID', knowledge_tests)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Section 4:', 'Operating modes', 'Local Only', 'profile mismatch',
+                         'Keeps its own version history'):
+            self.assertIn(expected, tracker)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

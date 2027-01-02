@@ -413,6 +413,98 @@ final class LocalKnowledgeTests: XCTestCase {
         XCTAssertTrue(target.records.isEmpty)
     }
 
+    // MARK: Turn 19 portability checks
+
+    func testExportTakenInOneProfileCannotSilentlyLandInAnotherOnImport() throws {
+        let (source, _) = makeStore(clock: { self.base })
+        try source.loadIfNeeded()
+        try source.setActiveProfile(id: KnowledgeProfile.experimentalID)
+        let experiment = try source.add(kind: .userNote, title: "Experimental note", text: "try this path")
+        XCTAssertEqual(experiment.profile, KnowledgeProfile.experimentalID)
+        let archive = try LocalKnowledgeArchive.export(store: source, selection: .all, now: base)
+        let preview = try LocalKnowledgeArchive.inspect(archive)
+        XCTAssertEqual(preview.manifest.sourceProfile, KnowledgeProfile.experimentalID)
+        XCTAssertEqual(preview.records.first?.profile, KnowledgeProfile.experimentalID)
+
+        // Target is in Production. Import must refuse instead of silently landing elsewhere.
+        let (target, _) = makeStore(clock: { self.base })
+        try target.loadIfNeeded()
+        XCTAssertEqual(target.activeProfileID, KnowledgeProfile.productionID)
+        XCTAssertThrowsError(try LocalKnowledgeArchive.restore(into: target, data: archive, mode: .merge)) { error in
+            XCTAssertEqual(error as? KnowledgeArchiveError,
+                           .profileMismatch(source: KnowledgeProfile.experimentalID,
+                                            target: KnowledgeProfile.productionID))
+        }
+        XCTAssertTrue(target.records.isEmpty, "Refused import changes nothing")
+        XCTAssertEqual(target.activeProfileID, KnowledgeProfile.productionID)
+
+        // Explicit opt-in imports the record into its own Experimental profile, not Production.
+        let report = try LocalKnowledgeArchive.restore(into: target, data: archive, mode: .merge,
+                                                       allowCrossProfileImport: true)
+        XCTAssertEqual(report.imported, 1)
+        XCTAssertEqual(target.record(id: experiment.id)?.profile, KnowledgeProfile.experimentalID)
+        XCTAssertEqual(target.activeProfileID, KnowledgeProfile.productionID)
+        XCTAssertTrue(target.selectForPrompt(query: MemoryQuery(text: "try this path", limit: 10)).recordIDs.isEmpty)
+        try target.setActiveProfile(id: KnowledgeProfile.experimentalID)
+        XCTAssertEqual(target.selectForPrompt(query: MemoryQuery(text: "try this path", limit: 10)).recordIDs, [experiment.id])
+
+        // Same-profile import remains allowed without the opt-in flag.
+        let (sameProfile, _) = makeStore(clock: { self.base })
+        try sameProfile.loadIfNeeded()
+        try sameProfile.setActiveProfile(id: KnowledgeProfile.experimentalID)
+        let sameReport = try LocalKnowledgeArchive.restore(into: sameProfile, data: archive, mode: .merge)
+        XCTAssertEqual(sameReport.imported, 1)
+        XCTAssertEqual(sameProfile.record(id: experiment.id)?.profile, KnowledgeProfile.experimentalID)
+
+        // Unknown profile metadata is rejected, never silently repaired into Production.
+        let unknown = MemoryRecord(id: UUID(), kind: .userNote, title: "Lost profile", text: "unknown", tags: [],
+                                   appBundleID: nil, importance: 1.0, createdAt: base, updatedAt: base,
+                                   disabled: false, profile: "missing-profile",
+                                   schemaVersion: LocalMemoryStore.currentSchemaVersion, platform: "ios",
+                                   approvedForUse: true)
+        let unknownArchive = try rawArchive(recordsJSON: try testEncoder().encode([unknown]), createdAt: base)
+        XCTAssertThrowsError(try LocalKnowledgeArchive.inspect(unknownArchive)) { error in
+            guard case .invalidManifest(let message) = error as? KnowledgeArchiveError else {
+                return XCTFail("expected invalidManifest, got \(error)")
+            }
+            XCTAssertTrue(message.contains("missing-profile"))
+        }
+    }
+
+    func testPromotedExperimentKeepsItsOwnVersionHistoryAcrossExportAndImport() throws {
+        let (source, _) = makeStore(clock: { self.base })
+        try source.loadIfNeeded()
+        try source.setActiveProfile(id: KnowledgeProfile.experimentalID)
+        let record = try source.add(kind: .generalUserMemory, title: "Verified path", text: "open then verify")
+        let promoted = try source.promote(recordID: record.id, check: { _ in nil })
+        XCTAssertEqual(promoted.profile, KnowledgeProfile.productionID)
+        XCTAssertEqual(promoted.history.count, 1)
+        let first = try XCTUnwrap(promoted.history.first)
+        XCTAssertEqual(first.version, 1)
+        XCTAssertEqual(first.profile, KnowledgeProfile.experimentalID, "History keeps the experimental origin")
+        XCTAssertEqual(first.title, "Verified path")
+        XCTAssertEqual(first.text, "open then verify")
+        XCTAssertTrue(first.reason.contains("promoted from Experimental to Production"))
+
+        // Later edits do not erase the promotion history.
+        let edited = try source.update(id: record.id) { $0.text = "open then verify twice" }
+        XCTAssertEqual(edited.history, promoted.history)
+        XCTAssertEqual(edited.profile, KnowledgeProfile.productionID)
+
+        // Export from Production and import into another Production store keeps the history.
+        try source.setActiveProfile(id: KnowledgeProfile.productionID)
+        let archive = try LocalKnowledgeArchive.export(store: source, selection: .all, now: base)
+        let (target, _) = makeStore(clock: { self.base })
+        try target.loadIfNeeded()
+        let report = try LocalKnowledgeArchive.restore(into: target, data: archive, mode: .merge)
+        XCTAssertEqual(report.imported, 1)
+        let restored = try XCTUnwrap(target.record(id: record.id))
+        XCTAssertEqual(restored.profile, KnowledgeProfile.productionID)
+        XCTAssertEqual(restored.history, promoted.history)
+        XCTAssertEqual(restored.history.first?.profile, KnowledgeProfile.experimentalID)
+        XCTAssertEqual(restored.history.first?.version, 1)
+    }
+
     // MARK: Schema migration
 
     func testSchemaMigrationKeepsOldRecordsAndRejectsUnknownFuture() throws {

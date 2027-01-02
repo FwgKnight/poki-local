@@ -20,6 +20,7 @@ enum KnowledgeArchiveError: Error, Equatable {
     case checksumMismatch(String)
     case invalidManifest(String)
     case incompatibleSchema(Int)
+    case profileMismatch(source: String, target: String)
     case secretRefused(String)
     case passphraseRequired
     case wrongPassphraseOrCorrupt
@@ -383,6 +384,25 @@ struct KnowledgeArchiveManifest: Codable, Equatable, Sendable {
     let files: [KnowledgeArchiveFile]
     let archiveChecksum: String
     let encrypted: Bool
+    /// Active profile when the export was taken. Missing in older archives, which import as before.
+    let sourceProfile: String?
+
+    init(format: String, schemaVersion: Int, pokiBuild: String, platform: String,
+         createdAt: Date, contents: [String], recordCounts: [String: Int],
+         files: [KnowledgeArchiveFile], archiveChecksum: String, encrypted: Bool,
+         sourceProfile: String? = nil) {
+        self.format = format
+        self.schemaVersion = schemaVersion
+        self.pokiBuild = pokiBuild
+        self.platform = platform
+        self.createdAt = createdAt
+        self.contents = contents
+        self.recordCounts = recordCounts
+        self.files = files
+        self.archiveChecksum = archiveChecksum
+        self.encrypted = encrypted
+        self.sourceProfile = sourceProfile
+    }
 }
 
 struct KnowledgeArchivePreview: Equatable, Sendable {
@@ -430,7 +450,8 @@ enum LocalKnowledgeArchive {
 
     static func canonicalChecksum(format: String, schemaVersion: Int, pokiBuild: String, platform: String,
                                   createdAt: Date, contents: [String], recordCounts: [String: Int],
-                                  files: [KnowledgeArchiveFile], encrypted: Bool) -> String {
+                                  files: [KnowledgeArchiveFile], encrypted: Bool,
+                                  sourceProfile: String? = nil) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         var parts: [String] = []
@@ -443,6 +464,7 @@ enum LocalKnowledgeArchive {
         parts.append("contents=" + contents.sorted().joined(separator: ","))
         parts.append("counts=" + recordCounts.keys.sorted().map { "\($0):\(recordCounts[$0] ?? 0)" }.joined(separator: ";"))
         parts.append("files=" + files.sorted { $0.path < $1.path }.map { "\($0.path):\($0.sha256):\($0.bytes)" }.joined(separator: ";"))
+        if let sourceProfile { parts.append("sourceProfile=\(sourceProfile)") }
         return sha256Hex(Data(parts.joined(separator: "|").utf8))
     }
 
@@ -473,13 +495,16 @@ enum LocalKnowledgeArchive {
             KnowledgeArchiveFile(path: entry.path, sha256: sha256Hex(entry.data), bytes: entry.data.count)
         }.sorted { $0.path < $1.path }
         let contents = ([manifestPath] + payloadEntries.map(\.path)).sorted()
+        let sourceProfile = store.activeProfileID
         let checksum = canonicalChecksum(format: format, schemaVersion: currentSchemaVersion, pokiBuild: build,
                                          platform: platform, createdAt: now, contents: contents,
-                                         recordCounts: recordCounts, files: files, encrypted: encrypted)
+                                         recordCounts: recordCounts, files: files, encrypted: encrypted,
+                                         sourceProfile: sourceProfile)
         let manifest = KnowledgeArchiveManifest(format: format, schemaVersion: currentSchemaVersion,
                                                 pokiBuild: build, platform: platform, createdAt: now,
                                                 contents: contents, recordCounts: recordCounts,
-                                                files: files, archiveChecksum: checksum, encrypted: encrypted)
+                                                files: files, archiveChecksum: checksum, encrypted: encrypted,
+                                                sourceProfile: sourceProfile)
         let manifestData = try encoder().encode(manifest)
         var zipEntries: [LocalStoredZip.Entry] = [.init(path: manifestPath, data: manifestData)]
         zipEntries.append(contentsOf: payloadEntries)
@@ -521,7 +546,7 @@ enum LocalKnowledgeArchive {
                                                  pokiBuild: manifest.pokiBuild, platform: manifest.platform,
                                                  createdAt: manifest.createdAt, contents: manifest.contents,
                                                  recordCounts: manifest.recordCounts, files: manifest.files,
-                                                 encrypted: manifest.encrypted)
+                                                 encrypted: manifest.encrypted, sourceProfile: manifest.sourceProfile)
         guard expectedChecksum == manifest.archiveChecksum else {
             throw KnowledgeArchiveError.checksumMismatch("manifest archive checksum")
         }
@@ -561,6 +586,9 @@ enum LocalKnowledgeArchive {
         var records: [MemoryRecord] = []
         var knownProfiles = Set(KnowledgeProfile.builtIns(now: Date()).map(\.id))
         for profile in rawProfiles { knownProfiles.insert(profile.id) }
+        if let sourceProfile = manifest.sourceProfile, !knownProfiles.contains(sourceProfile) {
+            throw KnowledgeArchiveError.invalidManifest("source profile \(sourceProfile) is not in archive")
+        }
         for var record in rawRecords {
             if record.schemaVersion > LocalMemoryStore.currentSchemaVersion {
                 throw KnowledgeArchiveError.incompatibleSchema(record.schemaVersion)
@@ -570,11 +598,9 @@ enum LocalKnowledgeArchive {
                 record.schemaVersion = LocalMemoryStore.currentSchemaVersion
                 if record.platform == nil { record.platform = "ios" }
             }
-            // Imported records always land in a known profile; unknown profile metadata is repaired
-            // to production with a deterministic marker tag so it is not lost silently.
+            // A record can never be moved silently into another profile on import.
             if !knownProfiles.contains(record.profile) {
-                record.profile = KnowledgeProfile.productionID
-                if !record.tags.contains("imported_unknown_profile") { record.tags.append("imported_unknown_profile") }
+                throw KnowledgeArchiveError.invalidManifest("record \(record.id.uuidString) references unknown profile \(record.profile)")
             }
             // Imported skills and macros are never approved automatically.
             if record.kind == .skill || record.kind == .recordedMacro { record.approvedForUse = false }
@@ -590,8 +616,13 @@ enum LocalKnowledgeArchive {
 
     @discardableResult
     static func restore(into store: LocalMemoryStore, data: Data, mode: KnowledgeImportMode = .merge,
-                        selection: KnowledgeImportSelection = .all, passphrase: String? = nil) throws -> KnowledgeImportReport {
+                        selection: KnowledgeImportSelection = .all, passphrase: String? = nil,
+                        allowCrossProfileImport: Bool = false) throws -> KnowledgeImportReport {
         let preview = try inspect(data, passphrase: passphrase)
+        if let sourceProfile = preview.manifest.sourceProfile,
+           sourceProfile != store.activeProfileID, !allowCrossProfileImport {
+            throw KnowledgeArchiveError.profileMismatch(source: sourceProfile, target: store.activeProfileID)
+        }
         let selected = preview.records.filter { selection.matches($0) }
         if store.activeProfile.kind == .experimental && selected.contains(where: { $0.profile == KnowledgeProfile.productionID }) {
             throw MemoryStoreError.writeIntoProductionRefused

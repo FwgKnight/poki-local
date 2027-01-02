@@ -275,3 +275,19 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
 - Queue at the turn 18 check: compile run `53317372911` ended `completed / failure` with job
   `cancelled` and no compiler output; experimental `53319024550` and Pre-alpha `53318979531`
   were still queued. No compiler error was available to fix and no new run was dispatched.
+
+## Turn 19 (2027-01-02)
+
+- Added operating modes source (`Runtime/LocalOperatingModes.swift`), flag
+  `poki.local.operating.modes.enabled` default off and default mode Automatic, source only,
+  `IMPLEMENTED_UNVERIFIED`. Twelve modes map to cloud use, model preference, context ceiling,
+  learning, benchmark, deterministic-first and verification. Local Only refuses every cloud
+  path with a plain message.
+- Knowledge portability: archive manifest records `sourceProfile`; import refuses a different
+  active profile with `profileMismatch` unless explicitly allowed; unknown record profiles are
+  rejected instead of repaired to Production. Promoted records keep their own revision history
+  (`KnowledgeRecordRevision`) through promotion, edits and export/import.
+- Added tests `LocalOperatingModeTests.swift` and two portability tests in
+  `LocalKnowledgeTests.swift` (not compiled). Updated extension tracker sections 4, 6, 7 and 9.
+- No new macOS run was dispatched during the turn unless reported; see turn 19 report for the
+  queue timeline and any fresh experimental dispatch.

@@ -33,6 +33,30 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 | Default chat path unchanged | IMPLEMENTED_UNVERIFIED | New methods are additive; existing download and chat path not changed |
 | Real iPhone compile and route test | PLANNED | Needs compile-check run and device |
 
+## Section 4: Operating modes (source only)
+
+Flag `poki.local.operating.modes.enabled` is default off. One stored mode value defaults to
+Automatic. Source only, `IMPLEMENTED_UNVERIFIED`; no screen work and no working chat path change.
+
+| Mode | Cloud allowed | Model preference | Context ceiling | Learning | Benchmark | Deterministic first | Verification | Status |
+|---|---|---|---|---|---|---|---|---|
+| Automatic | yes | balanced | 4096 | off | off | off | standard | IMPLEMENTED_UNVERIFIED |
+| Local Only | no | local first | 4096 | off | off | on | standard | IMPLEMENTED_UNVERIFIED |
+| Hybrid | yes | local first | 4096 | off | off | off | standard | IMPLEMENTED_UNVERIFIED |
+| Cloud Preferred | yes | cloud first | 4096 | off | off | off | standard | IMPLEMENTED_UNVERIFIED |
+| Maximum Speed | yes | fastest | 2048 | off | off | off | low | IMPLEMENTED_UNVERIFIED |
+| Maximum Accuracy | yes | most accurate | 8192 | off | off | on | strict | IMPLEMENTED_UNVERIFIED |
+| Battery Saver | no | smallest local | 2048 | off | off | on | standard | IMPLEMENTED_UNVERIFIED |
+| Learning | yes | balanced | 4096 | on | off | off | standard | IMPLEMENTED_UNVERIFIED |
+| Benchmark | yes | balanced | 4096 | off | on | on | strict | IMPLEMENTED_UNVERIFIED |
+| Experimental | no | local first | 4096 | on | on | off | standard | IMPLEMENTED_UNVERIFIED |
+| Clean Slate | no | local first | 2048 | off | off | on | standard | IMPLEMENTED_UNVERIFIED |
+| Custom | from overrides | from overrides | from overrides | from overrides | from overrides | from overrides | from overrides | IMPLEMENTED_UNVERIFIED |
+
+- `LocalOperatingModePolicy` maps each mode to every controlled setting.
+- Local Only uses one cloud gate for every cloud path and returns a plain message: the cloud path was refused and nothing was sent.
+- Tests: `LocalOperatingModeTests.swift` (not compiled).
+
 ## Section 6: Persistent knowledge store
 
 | Item | Status | Notes |
@@ -42,7 +66,8 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 | Store readable when model changes; new app build keeps it | IMPLEMENTED_UNVERIFIED | same persistence key; tested with reopen |
 | Production, Experimental, Clean Slate and user-made profiles CRUD | IMPLEMENTED_UNVERIFIED | create, copy, rename, export/import via archive, delete |
 | Experiments cannot write Production | IMPLEMENTED_UNVERIFIED | `writeIntoProductionRefused` guard |
-| Promotion from Experimental to Production after a check | IMPLEMENTED_UNVERIFIED | `promote(recordID:check:)` |
+| Promotion from Experimental to Production after a check | IMPLEMENTED_UNVERIFIED | `promote(recordID:check:)`; appends a revision to the record's own history |
+| Keeps its own version history after promotion and export/import | IMPLEMENTED_UNVERIFIED | `KnowledgeRecordRevision` history keeps the Experimental entry across promotion, edits and archive round trip; tests only in `LocalKnowledgeTests.swift` |
 | Clean Slate runs with no learned knowledge, deletes nothing | IMPLEMENTED_UNVERIFIED | `selectForPrompt` returns empty block |
 
 ## Section 7: Export and import
@@ -56,6 +81,7 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 | Refuse tokens, passwords, cookies, certificates, signing data on export/import | IMPLEMENTED_UNVERIFIED | `KnowledgeSecretScanner` |
 | Validate imported archive before use; reject corrupt/checksum/schema problems | IMPLEMENTED_UNVERIFIED | `inspect` runs before any write |
 | Imported skill grants no permission and runs nothing until owner approves | IMPLEMENTED_UNVERIFIED | imported skill/macro `approvedForUse=false`; `approveRecord` |
+| Export from one profile cannot silently land in another on import | IMPLEMENTED_UNVERIFIED | manifest records `sourceProfile`; import refuses a profile mismatch with `profileMismatch` unless explicit opt-in; unknown record profile is rejected, not repaired to Production |
 | iOS export through Files document picker so file survives app delete | IMPLEMENTED_UNVERIFIED | `LocalKnowledgeBackupView` `.fileExporter` / `.fileImporter`, flag default off |
 
 ## Section 8: Backups and migration
@@ -81,7 +107,8 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 | Secrets refused | IMPLEMENTED_UNVERIFIED | `testSecretsRefusedOnExportAndImportWithoutLeakingValues` |
 | Cross-platform metadata kept | IMPLEMENTED_UNVERIFIED | platform assertions in round-trip test |
 | Encryption, schedule/checkpoint/retention/rollback | IMPLEMENTED_UNVERIFIED | `testPassphraseEncryption...`, `testBackupsSchedule...` |
-| Real iPhone compile and run | PLANNED | blocked by active run `53307500849`; no Xcode on Linux |
+| Portability tests for profile mismatch and promoted history | IMPLEMENTED_UNVERIFIED | `testExportTakenInOneProfileCannotSilentlyLandInAnotherOnImport`, `testPromotedExperimentKeepsItsOwnVersionHistoryAcrossExportAndImport`; not compiled |
+| Real iPhone compile and run | PLANNED | blocked by queued macOS runs; no Xcode on Linux |
 
 ## Section 10: Hierarchical decision engine (source only)
 

@@ -229,7 +229,8 @@ final class LocalKnowledgeBackupManager {
         let data = try dataForBackup(named: name)
         let safety = Self.checkpointsPrefix + "pre-restore-" + stamp(now()) + ".zip"
         try files.write(safety, data: try archive(store: store))
-        return try LocalKnowledgeArchive.restore(into: store, data: data, mode: .replace, selection: .all)
+        return try LocalKnowledgeArchive.restore(into: store, data: data, mode: .replace, selection: .all,
+                                                 allowCrossProfileImport: true)
     }
 
     func rollback(to name: String, into store: LocalMemoryStore) throws -> KnowledgeImportReport {

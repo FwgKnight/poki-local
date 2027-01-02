@@ -279,3 +279,17 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - Queue check: compile run `53317372911` ended `completed / failure` with job `cancelled` and no
   steps; experimental `53319024550` and Pre-alpha `53318979531` stayed queued. A queued or
   cancelled run is not compile proof.
+
+## Turn 19 checks
+
+- Added Swift tests (not compiled): `LocalOperatingModeTests` checks default Automatic, flag
+  default off, all 12 mode mappings, Custom overrides, and Local Only refusal with a plain
+  message for every cloud path tried.
+- Added two tests in `LocalKnowledgeTests`: export from Experimental cannot import silently into
+  a Production-active store (`profileMismatch`, nothing changes); explicit opt-in keeps the
+  record in Experimental; unknown profile metadata is rejected. Promotion keeps a
+  `KnowledgeRecordRevision` Experimental entry through edits and export/import.
+- Linux source check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn19_operating_modes_and_knowledge_portability`.
+- Rust checks on Linux: `cargo test --manifest-path windows/poki-core/Cargo.toml -q` and
+  `cargo test --manifest-path windows/poki-cli/Cargo.toml -q`. These are not Windows or iOS proof.

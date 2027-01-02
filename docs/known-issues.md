@@ -1,0 +1,59 @@
+# Known issues
+
+Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNED`,
+`BLOCKED_EXTERNAL`, `EXTERNAL_VALIDATION_PENDING`, `NOT_STARTED`.
+
+## KI-001 Local inference gives no usable output and the app restarts (P0)
+
+- Status: `EXTERNAL_VALIDATION_PENDING`, cause not established.
+- Evidence: Qwen 3.5 got ~35,783 prompt bytes and Qwen 3 got ~52,718 prompt bytes; weights loaded;
+  generation began; memory warnings appeared; no usable reply or tool call; Poki restarted.
+  Even "What is 1+1?" failed locally. Account inference answered it in ~1.3 s.
+- Hypothesis: memory pressure during template preparation, prefill, KV cache, or Metal work.
+  Not confirmed. No JetsamEvent or crash report was analysed.
+- Mitigations in source (all `IMPLEMENTED_UNVERIFIED` on iPhone): minimal chat path without
+  automation init, token limits from the real tokenizer, context profiles, prefill step size 128,
+  release between runs, memory warning cancellation and cooldown, 12-stage isolation report.
+- Next step: run "Run inference isolation" in Chat diagnostics on the iPhone with Qwen 3 1.7B,
+  then export the record and check iOS Analytics Data for a JetsamEvent.
+
+## KI-002 Fork regression step runs very long in GitHub Actions
+
+- Status: `EXTERNAL_VALIDATION_PENDING`.
+- Evidence: run `53237023881` (attempt 3, head `df37b110`) stayed on
+  "Fork-specific regression tests" for more than one hour at the last check; earlier attempt
+  history shows the same job failing or running long.
+- Note: the workflow has no custom timeouts (by design). The step also builds the Rust
+  launcher and boots an iOS 27.2 simulator, then runs `xcodebuild test` with ad-hoc signing.
+- Do not cancel or edit the workflow while the run is active. Investigate logs after it ends.
+
+## KI-003 No Advanced Diagnostics Center
+
+- Status: `PARTIAL`.
+- Chat diagnostics now show device summary, resources, validation, isolation stages, records,
+  and JSON/CSV/TXT exports. Live graphs, crash bundles, comparisons, and Windows diagnostics
+  are `PLANNED`.
+
+## KI-004 Context profiles are conservative estimates
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- Thresholds (384 MiB reserve plus 0 / 128 / 384 / 896 MiB working reserve) are not measured on
+  the iPhone 16 Pro Max. They are starting values to calibrate with isolation runs.
+
+## KI-005 Model file checks use sizes, not hashes
+
+- Status: `PARTIAL`.
+- The download audit checks file names and sizes plus a completion marker. Cryptographic
+  hash verification is `PLANNED` (roadmap phase 3).
+
+## KI-006 Windows edition does not exist yet
+
+- Status: `NOT_STARTED` (evaluation and shared contracts done).
+- The existing `desktop/` app is Poki Setup, an iPhone signing companion. It is not the Windows
+  Poki chat edition and does not provide local inference.
+
+## KI-007 Physical-device gates
+
+- Status: `EXTERNAL_VALIDATION_PENDING` / `BLOCKED_EXTERNAL`.
+- Needs a real iPhone 16 Pro Max on iOS 27.2.1 with an owner-signed IPA, and for Windows a real
+  Windows x64 PC. No remote build was started in this batch.

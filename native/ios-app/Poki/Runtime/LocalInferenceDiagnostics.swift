@@ -27,6 +27,8 @@ struct LocalInferenceRecord: Codable, Identifiable, Equatable, Sendable {
     var minimumHeadroomBytes: UInt64
     var peakMLXBytes: Int?
     var maximumThermalState: Int
+    var contextProfile: String?
+    var recoverySteps: [String]?
 
     init(model: String, revision: String, build: String, route: String,
          headroom: UInt64, thermal: Int, now: Date = Date(), id: UUID = UUID()) {
@@ -110,6 +112,134 @@ struct LocalModelFileAudit: Equatable, Sendable {
         }
         return Self(totalFiles: files.count, matchingFiles: matching, expectedBytes: expected,
                     matchingBytes: bytes, markerPresent: markerPresent && valid)
+    }
+}
+
+/// Bounded CSV export of numerical inference telemetry. Metadata only.
+extension LocalInferenceHistory {
+    static let csvHeader = "id,model,revision,build,route,stage,outcome,failure_code,context_profile,started,elapsed_seconds,first_output_seconds,prompt_tokens,generated_tokens,prefill_seconds,decode_seconds,tokens_per_second,minimum_headroom_bytes,peak_mlx_bytes,maximum_thermal_state,recovery_steps"
+
+    private static func csvField(_ value: String) -> String {
+        let needsQuotes = value.contains(",") || value.contains("\"") || value.contains("\n")
+        return needsQuotes ? "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : value
+    }
+
+    private static func number(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "" }
+        return String(format: "%.4f", value)
+    }
+
+    func csv() -> String {
+        var rows = [Self.csvHeader]
+        let formatter = ISO8601DateFormatter()
+        for record in records {
+            let fields: [String] = [
+                record.id.uuidString, record.model, record.revision, record.build, record.route,
+                record.stage.rawValue, record.outcome.rawValue, record.failureCode ?? "",
+                record.contextProfile ?? "", formatter.string(from: record.started),
+                Self.number(record.elapsedSeconds), Self.number(record.firstOutputSeconds),
+                record.promptTokens.map(String.init) ?? "", record.generatedTokens.map(String.init) ?? "",
+                Self.number(record.prefillSeconds), Self.number(record.decodeSeconds),
+                Self.number(record.tokensPerSecond), String(record.minimumHeadroomBytes),
+                record.peakMLXBytes.map(String.init) ?? "", String(record.maximumThermalState),
+                (record.recoverySteps ?? []).joined(separator: ";")
+            ]
+            rows.append(fields.map(Self.csvField).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n") + "\n"
+    }
+
+    /// Human-readable summary that never includes prompts, replies, screen text, or credentials.
+    func textReport(device: String, appBuild: String, now: Date = Date()) -> String {
+        var lines = [
+            "Poki local inference diagnostics",
+            "Generated: \(ISO8601DateFormatter().string(from: now))",
+            "Build: \(appBuild)",
+            "Device: \(device)",
+            "Records: \(records.count) (limit \(Self.limit))"
+        ]
+        for record in records {
+            var line = "\(ISO8601DateFormatter().string(from: record.started)) model=\(record.model) rev=\(record.revision.prefix(12)) route=\(record.route) stage=\(record.stage.rawValue) outcome=\(record.outcome.rawValue)"
+            if let code = record.failureCode { line += " code=\(code)" }
+            if let profile = record.contextProfile { line += " profile=\(profile)" }
+            if let elapsed = record.elapsedSeconds { line += " elapsed=\(String(format: "%.2f", elapsed))s" }
+            if let prompt = record.promptTokens { line += " in=\(prompt)" }
+            if let generated = record.generatedTokens { line += " out=\(generated)" }
+            if let speed = record.tokensPerSecond { line += " tok/s=\(String(format: "%.2f", speed))" }
+            line += " minHeadroom=\(record.minimumHeadroomBytes / 1_048_576)MiB thermalMax=\(record.maximumThermalState)"
+            if let steps = record.recoverySteps, !steps.isEmpty { line += " recovery=\(steps.joined(separator: "+"))" }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// Error taxonomy with suggested troubleshooting steps. Never claims a cause not in the evidence.
+enum LocalInferenceErrorKind: String, CaseIterable, Sendable {
+    case modelMissing = "model_missing"
+    case modelIncomplete = "model_incomplete"
+    case modelCorrupt = "model_corrupt"
+    case unsupportedArchitecture = "unsupported_architecture"
+    case tokenizerFailure = "tokenizer_failure"
+    case templateFailure = "template_failure"
+    case backendInitializationFailure = "backend_initialization_failure"
+    case insufficientMemory = "insufficient_memory"
+    case memoryPressureCancellation = "memory_pressure_cancellation"
+    case gpuAllocationFailure = "gpu_allocation_failure"
+    case gpuExecutionFailure = "gpu_execution_failure"
+    case promptProcessingFailure = "prompt_processing_failure"
+    case generationFailure = "generation_failure"
+    case invalidStructuredOutput = "invalid_structured_output"
+    case invalidToolCall = "invalid_tool_call"
+    case toolPermissionDenied = "tool_permission_denied"
+    case toolExecutionFailure = "tool_execution_failure"
+    case automationVerificationFailure = "automation_verification_failure"
+    case thermalRestriction = "thermal_restriction"
+    case storageFailure = "storage_failure"
+    case userCancellation = "user_cancellation"
+    case suspectedTermination = "suspected_termination"
+    case unknownFailure = "unknown_failure"
+
+    var troubleshooting: String {
+        switch self {
+        case .modelMissing: "Download the selected model in Settings. No cloud fallback is used."
+        case .modelIncomplete, .modelCorrupt: "Verify the model file sizes and download the model again."
+        case .unsupportedArchitecture: "Choose a model listed as compatible for this device."
+        case .tokenizerFailure, .templateFailure: "Check the model folder for its tokenizer and chat template files."
+        case .backendInitializationFailure: "Restart Poki and retry; export diagnostics if it repeats."
+        case .insufficientMemory, .memoryPressureCancellation: "Use a smaller context profile or smaller model, then retry after memory recovers."
+        case .gpuAllocationFailure, .gpuExecutionFailure: "Close other apps, use a smaller model, and export diagnostics."
+        case .promptProcessingFailure: "Start a new chat to reduce input size. Do not repeat the same large prompt."
+        case .generationFailure: "Retry once with a shorter request; export diagnostics if it repeats."
+        case .invalidStructuredOutput, .invalidToolCall: "Retry the turn. No action is dispatched from invalid output."
+        case .toolPermissionDenied: "Approve the action in Poki or use a different task."
+        case .toolExecutionFailure, .automationVerificationFailure: "Check the phone screen and app state before retrying."
+        case .thermalRestriction: "Let the phone cool, then retry with a smaller workload."
+        case .storageFailure: "Free storage space and check diagnostics storage."
+        case .userCancellation: "The owner cancelled the request. Retry when ready."
+        case .suspectedTermination: "Open the trace and iOS Analytics Data; the OS termination cause is not confirmed."
+        case .unknownFailure: "Export diagnostics and inspect the last recorded stage."
+        }
+    }
+
+    /// Maps the stored failure codes to the taxonomy. Never guesses a cause that is not recorded.
+    static func classify(failureCode: String?) -> Self {
+        switch failureCode {
+        case nil: return .unknownFailure
+        case "incomplete_model": return .modelIncomplete
+        case "pressure_cooldown", "pressure_guard": return .memoryPressureCancellation
+        case "memory_or_thermal_preflight": return .insufficientMemory
+        case "post_load_headroom": return .insufficientMemory
+        case "caller_cancelled": return .userCancellation
+        case "resource_cancelled": return .memoryPressureCancellation
+        case "input_token_limit": return .promptProcessingFailure
+        case "empty_visible_output": return .generationFailure
+        case "process_exit_unknown": return .suspectedTermination
+        case "model_changed": return .userCancellation
+        case "inference_error": return .generationFailure
+        case "invalid_reply", "invalid_structured_output": return .invalidStructuredOutput
+        default: return .unknownFailure
+        }
     }
 }
 

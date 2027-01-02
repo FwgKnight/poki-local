@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://poki.local/schemas/diagnostic-export-1.json",
+  "title": "PokiDiagnosticExport",
+  "type": "object",
+  "required": ["schemaVersion", "records"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "records": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "https://poki.local/schemas/inference-record-1.json" }
+    }
+  },
+  "additionalProperties": false
+}

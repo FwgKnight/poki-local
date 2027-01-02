@@ -322,6 +322,8 @@ private struct ChatTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var log = AppLog.shared
     @State private var validation: Task<Void, Never>?
+    @State private var isolation: Task<Void, Never>?
+    @State private var isolationResult = "Not run this session"
     @State private var validationResult = "Not tested this session"
     @State private var repetitions = 1
     @State private var confirmClearMetrics = false
@@ -365,6 +367,21 @@ private struct ChatTraceView: View {
                     }
                     Text("Use /chat for lightweight conversation or /act for phone tasks. Validation tests chat and tool-call format without executing a tool.").font(.caption)
                 }
+                Section("Inference isolation") {
+                    Text("Runs the 12 diagnostic stages in order: config, tokenizer, real token count, weights, allocation, prefill, single token, multi token, GPU sync, decode, streaming, unload. No tools or network.").font(.caption)
+                    if isolation != nil {
+                        Button("Cancel isolation", role: .cancel) { isolation?.cancel() }
+                    } else {
+                        Button("Run inference isolation") {
+                            isolationResult = "Testing locally…"
+                            isolation = Task { @MainActor in
+                                isolationResult = await BacktapeModel.shared.isolationReport()
+                                isolation = nil
+                            }
+                        }.disabled(!BacktapeModel.shared.ready)
+                    }
+                    Text(isolationResult).font(.caption.monospaced()).textSelection(.enabled)
+                }
                 Section("Inference history") {
                     if log.historyStorageError { Text("Diagnostics storage failed. Export available records before closing.").foregroundStyle(.red) }
                     if log.inferenceRecords.isEmpty { Text("No inference records yet.").foregroundStyle(.secondary) }
@@ -385,6 +402,10 @@ private struct ChatTraceView: View {
                         }.font(.caption.monospaced()).textSelection(.enabled)
                     }
                     ShareLink(item: log.inferenceHistoryJSON) { Label("Export inference metrics (JSON)", systemImage: "square.and.arrow.up") }
+                        .disabled(log.inferenceRecords.isEmpty)
+                    ShareLink(item: log.inferenceHistoryCSV) { Label("Export inference metrics (CSV)", systemImage: "square.and.arrow.up") }
+                        .disabled(log.inferenceRecords.isEmpty)
+                    ShareLink(item: log.inferenceReportText) { Label("Export diagnostics report (TXT)", systemImage: "square.and.arrow.up") }
                         .disabled(log.inferenceRecords.isEmpty)
                     Button("Clear inference history", role: .destructive) { confirmClearMetrics = true }
                         .disabled(log.inferenceRecords.isEmpty)
@@ -408,7 +429,7 @@ private struct ChatTraceView: View {
                 Button("Clear saved metrics", role: .destructive) { log.clearInferenceHistory() }
                 Button("Cancel", role: .cancel) {}
             }
-            .onDisappear { validation?.cancel() }
+            .onDisappear { validation?.cancel(); isolation?.cancel() }
             .navigationTitle("Chat diagnostics")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

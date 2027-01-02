@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://poki.local/schemas/tool-definition-1.json",
+  "title": "PokiToolDefinition",
+  "type": "object",
+  "required": ["schemaVersion", "id", "description", "argumentSchema", "platforms", "risk", "permissions"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "description": { "type": "string", "minLength": 1 },
+    "argumentSchema": { "type": "object" },
+    "resultSchema": { "type": "object" },
+    "platforms": { "type": "array", "items": { "type": "string", "enum": ["ios", "windows"] } },
+    "risk": { "type": "string", "enum": ["read", "low", "medium", "high", "consequential"] },
+    "permissions": { "type": "array", "items": { "type": "string" } },
+    "timeoutSeconds": { "type": "number", "minimum": 0 },
+    "verification": { "type": "string" }
+  },
+  "additionalProperties": false
+}

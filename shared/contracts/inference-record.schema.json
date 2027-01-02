@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://poki.local/schemas/inference-record-1.json",
+  "title": "PokiInferenceRecord",
+  "type": "object",
+  "required": ["id", "model", "revision", "build", "route", "started", "stage", "outcome", "minimumHeadroomBytes", "maximumThermalState"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "model": { "type": "string" },
+    "revision": { "type": "string" },
+    "build": { "type": "string" },
+    "route": { "type": "string", "enum": ["text", "agent"] },
+    "started": { "type": "string", "format": "date-time" },
+    "ended": { "type": "string", "format": "date-time" },
+    "stage": { "type": "string", "enum": ["preflight", "loading", "weightsLoaded", "preparingTemplate", "firstOutput", "decoding", "draining", "finished"] },
+    "outcome": { "type": "string", "enum": ["running", "succeeded", "emptyOutput", "refused", "cancelled", "failed", "interrupted"] },
+    "failureCode": { "type": "string" },
+    "contextProfile": { "type": "string", "enum": ["minimal", "conservative", "balanced", "extended"] },
+    "firstOutputSeconds": { "type": "number", "minimum": 0 },
+    "promptTokens": { "type": "integer", "minimum": 0 },
+    "generatedTokens": { "type": "integer", "minimum": 0 },
+    "prefillSeconds": { "type": "number", "minimum": 0 },
+    "decodeSeconds": { "type": "number", "minimum": 0 },
+    "tokensPerSecond": { "type": "number", "minimum": 0 },
+    "minimumHeadroomBytes": { "type": "integer", "minimum": 0 },
+    "peakMLXBytes": { "type": "integer", "minimum": 0 },
+    "maximumThermalState": { "type": "integer", "minimum": 0, "maximum": 3 },
+    "recoverySteps": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

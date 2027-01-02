@@ -123,6 +123,8 @@ final class BacktapeModel {
     private var last: Task<String?, Never>?
     private var activeRun: Task<String?, Never>?
     private var pressureAt: Date?
+    private var pressureGuard = LocalPressureGuard()
+    private var currentProfile: LocalContextProfile = .minimal
     private(set) var lastInferenceFailure: String?
     static var headroom: UInt64 { UInt64(os_proc_available_memory()) }
     static var peakMLXBytes: Int? {
@@ -176,6 +178,7 @@ final class BacktapeModel {
             Task { @MainActor in
                 AppLog.shared.localEvent("iOS memory warning: cancel active inference and release after drain; \(Self.resources)")
                 self?.pressureAt = Date()
+                if let self { self.pressureGuard.recordPressure(profile: self.currentProfile) }
                 self?.lastInferenceFailure = "iOS reported memory pressure. Inference stopped locally; try again after memory recovers."
                 self?.release()
             }
@@ -355,6 +358,17 @@ final class BacktapeModel {
 
     /// Bounded smoke test of real weights, then a native-tool candidate, without dispatching it.
     /// This is not a certification of phone control. Results are keyed to the revision in the trace.
+    @MainActor
+    func isolationReport() async -> String {
+        guard ready, Self.supported, fileAudit.complete else { return "Download a complete supported model first." }
+        let results = await LocalInferenceIsolation.run(choice: choice, folder: folder) { check in
+            AppLog.shared.localEvent("Isolation \(check.stage.rawValue): \(check.status.rawValue); \(check.detail)")
+        }
+        let text = LocalInferenceIsolation.reportText(results)
+        AppLog.shared.localEvent("Isolation finished: \(results.filter { $0.status == .passed }.count)/\(results.count) stages passed")
+        return text
+    }
+
     func validateLocalModel(repetitions: Int = 1) async -> String {
         guard ready, Self.supported, fileAudit.complete else { return "Download a complete supported model first." }
         let picked = choice
@@ -466,14 +480,22 @@ final class BacktapeModel {
             return nil
         }
         guard ProcessInfo.processInfo.thermalState != .critical,
-              LocalInferencePolicy.canLoad(headroom: Self.headroom, weightBytes: choice.bytes, alreadyLoaded: loaded?.revision == revision) else {
+              let profile = LocalInferencePolicy.recommendedProfile(headroom: Self.headroom, weightBytes: choice.bytes, alreadyLoaded: loaded?.revision == revision) else {
             lastInferenceFailure = "Not enough safe memory headroom, or the phone is too hot. No cloud fallback."
             AppLog.shared.localEvent("MLX: preflight refused; \(Self.resources)")
-            outcome = .refused; failureCode = "memory_or_thermal_preflight"
+            outcome = .refused; failureCode = ProcessInfo.processInfo.thermalState == .critical ? "thermal_preflight" : "memory_or_thermal_preflight"
             release()
             return nil
         }
-        AppLog.shared.localEvent("MLX: preflight passed; \(Self.resources)")
+        if let refusal = pressureGuard.refusal(profile: profile) {
+            lastInferenceFailure = refusal
+            outcome = .refused; failureCode = "pressure_guard"
+            AppLog.shared.localEvent("MLX: context profile \(profile.rawValue) refused after earlier pressure; \(Self.resources)")
+            return nil
+        }
+        currentProfile = profile
+        AppLog.shared.inferenceUpdate(runID, contextProfile: profile.rawValue)
+        AppLog.shared.localEvent("MLX: preflight passed; profile=\(profile.rawValue) limit=\(profile.inputTokenLimit) tokens; \(Self.resources)")
         // Release between runs: the next run only starts after this one drains.
         #if canImport(MLX)
         let oldCacheLimit = MLX.Memory.cacheLimit
@@ -510,6 +532,8 @@ final class BacktapeModel {
                                                   peakMLXBytes: Self.peakMLXBytes)
                     self.lastInferenceFailure = "Inference stopped before exhausting memory or overheating. Try a shorter prompt."
                     self.pressureAt = Date()
+                    self.pressureGuard.recordPressure(profile: profile)
+                    AppLog.shared.inferenceUpdate(runID, recoverySteps: ["stop_scheduling", "cancel_generation", "drain_session", "clear_cache", "unload_model", "record_diagnostic"])
                     AppLog.shared.localEvent("MLX: safety cancellation; \(Self.resources)")
                     self.activeRun?.cancel()
                     return
@@ -526,7 +550,7 @@ final class BacktapeModel {
                 loaded = nil
                 AppLog.shared.inferenceUpdate(runID, stage: .loading)
                 AppLog.shared.localEvent("MLX: loading weights; \(Self.resources)")
-                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader())
+                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader(inputTokenLimit: profile.inputTokenLimit))
                 // Switched or removed while it loaded: these weights are not the picked model's.
                 try Task.checkCancellation()
                 guard epoch == asked, choice.revision == revision, ready else {
@@ -676,8 +700,9 @@ final class BacktapeDownloadWatch: NSObject, URLSessionTaskDelegate, @unchecked 
 /// swift-transformers' tokenizer behind MLX's protocol, written out by hand so the build needs no
 /// macro plugin (it is what MLXHuggingFace's #huggingFaceTokenizerLoader expands to).
 struct BacktapeTokenizerLoader: MLXLMCommon.TokenizerLoader {
+    var inputTokenLimit: Int = LocalInferencePolicy.maximumInputTokens
     func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
-        BacktapeTokenizer(try await Tokenizers.AutoTokenizer.from(modelFolder: directory))
+        BacktapeTokenizer(try await Tokenizers.AutoTokenizer.from(modelFolder: directory), inputTokenLimit: inputTokenLimit)
     }
 }
 
@@ -685,9 +710,11 @@ struct LocalInputLimit: Error {}
 
 struct BacktapeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
     private let upstream: any Tokenizers.Tokenizer
+    private let inputTokenLimit: Int
 
-    init(_ upstream: any Tokenizers.Tokenizer) {
+    init(_ upstream: any Tokenizers.Tokenizer, inputTokenLimit: Int = LocalInferencePolicy.maximumInputTokens) {
         self.upstream = upstream
+        self.inputTokenLimit = inputTokenLimit
     }
 
     func encode(text: String, addSpecialTokens: Bool) -> [Int] {
@@ -718,8 +745,8 @@ struct BacktapeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
         do {
             let tokens = try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
             let count = tokens.count
-            Task { @MainActor in AppLog.shared.localEvent("MLX: templated input=\(count) tokens (limit \(LocalInferencePolicy.maximumInputTokens))") }
-            guard count <= LocalInferencePolicy.maximumInputTokens else { throw LocalInputLimit() }
+            Task { @MainActor in AppLog.shared.localEvent("MLX: templated input=\(count) tokens (limit \(inputTokenLimit))") }
+            guard count <= inputTokenLimit else { throw LocalInputLimit() }
             return tokens
         } catch Tokenizers.TokenizerError.missingChatTemplate {
             throw MLXLMCommon.TokenizerError.missingChatTemplate

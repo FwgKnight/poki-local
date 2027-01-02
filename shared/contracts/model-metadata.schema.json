@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://poki.local/schemas/model-metadata-1.json",
+  "title": "PokiModelMetadata",
+  "type": "object",
+  "required": ["schemaVersion", "id", "family", "revision", "format", "compatibility"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "id": { "type": "string" },
+    "family": { "type": "string" },
+    "revision": { "type": "string" },
+    "format": { "type": "string", "enum": ["mlx", "gguf"] },
+    "quantization": { "type": "string" },
+    "parameters": { "type": "string" },
+    "license": { "type": "string" },
+    "source": { "type": "string" },
+    "sizeBytes": { "type": "integer", "minimum": 0 },
+    "contextLimit": { "type": "integer", "minimum": 1 },
+    "roles": { "type": "array", "items": { "type": "string" } },
+    "compatibility": {
+      "type": "string",
+      "enum": ["tested_on_device", "likely", "limited", "not_recommended", "unsupported", "unknown"]
+    },
+    "measured": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

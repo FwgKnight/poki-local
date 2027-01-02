@@ -31,6 +31,12 @@ final class AppLog {
     }
     var inferenceRecords: [LocalInferenceRecord] { inferenceHistory.records }
     var inferenceHistoryJSON: String { (try? inferenceHistory.export()).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    var inferenceHistoryCSV: String { inferenceHistory.csv() }
+    var inferenceReportText: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let build = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
+        return inferenceHistory.textReport(device: BacktapeModel.deviceSummary, appBuild: build)
+    }
     private func saveInferenceHistory() {
         do { try inferenceHistory.export().write(to: historyFile, options: .atomic); historyStorageError = false }
         catch { historyStorageError = true }
@@ -117,7 +123,8 @@ final class AppLog {
                          headroom: UInt64? = nil, thermal: Int? = nil, peakMLXBytes: Int? = nil,
                          firstOutputSeconds: Double? = nil, promptTokens: Int? = nil,
                          generatedTokens: Int? = nil, prefillSeconds: Double? = nil,
-                         decodeSeconds: Double? = nil, tokensPerSecond: Double? = nil) {
+                         decodeSeconds: Double? = nil, tokensPerSecond: Double? = nil,
+                         contextProfile: String? = nil, recoverySteps: [String]? = nil) {
         guard var record = activeInference, record.id == id else { return }
         if let stage { record.stage = stage }
         if let headroom, let thermal { record.sample(headroom: headroom, thermal: thermal, peakMLXBytes: peakMLXBytes) }
@@ -127,6 +134,8 @@ final class AppLog {
         if let prefillSeconds, prefillSeconds.isFinite { record.prefillSeconds = prefillSeconds }
         if let decodeSeconds, decodeSeconds.isFinite { record.decodeSeconds = decodeSeconds }
         if let tokensPerSecond, tokensPerSecond.isFinite { record.tokensPerSecond = tokensPerSecond }
+        if let contextProfile { record.contextProfile = contextProfile }
+        if let recoverySteps { record.recoverySteps = recoverySteps }
         activeInference = record
         inferenceHistory.retain(record)
         saveInferenceHistory()

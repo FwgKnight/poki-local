@@ -1,0 +1,78 @@
+# Windows development
+
+Status: evaluation done, foundation started, application `NOT_STARTED`.
+Target deliverable: `Poki.exe` (native Windows 10/11 x64), plus portable ZIP and optional
+installer. One repository only: `FwgKnight/poki-local`. The name is Poki everywhere.
+
+## What exists today in the repository
+
+- `desktop/`: Rust workspace (`core`, `cli`, `bridge`, `app/src-tauri`, `mac/`). The Tauri 2 +
+  React app is **Poki Setup**, an iPhone signing and pairing companion. It is not the Windows
+  Poki chat edition and has no local inference.
+- `desktop/app/src-tauri/tauri.windows.conf.json` shows the Windows packaging pattern already in
+  use (NSIS/MSI via Tauri, resources beside the app, build number from `git rev-list --count`).
+- `.github/workflows/desktop.yml` builds Poki Setup on `windows-2022` with Rust, Node 22 and Tauri.
+- No Windows local inference, no Windows tool registry, no Windows automation, no Poki chat UI.
+
+## Framework evaluation (charter item 60)
+
+| Candidate | Reuse of existing repo | Local inference fit | Verdict |
+| --- | --- | --- | --- |
+| Rust + Tauri 2 + React | High: same stack as `desktop/app`; existing Windows packaging and CI pattern | Rust process can link llama.cpp directly, no server required | **Chosen** for the first Poki.exe |
+| Rust + native desktop UI (egui / iced) | Medium: new UI code; Rust core reusable | Good | Fallback if WebView2 is a problem on a target machine |
+| Qt | Low: no Qt in repo; new toolchain | Good | Rejected for now (extra dependency) |
+| Electron / web-only | Low | Needs a sidecar process | Rejected (heavier, not native Rust core) |
+
+Reasons for Tauri 2: it is already built and tested on Windows in this repo, it produces a
+native `Poki.exe` with a WebView2 window, it supports a Rust core with direct llama.cpp FFI, and
+it keeps Poki Setup and Poki as separate applications that share patterns, not a repository.
+
+## Dependency isolation plan
+
+- `desktop/poki-core` (new crate, `PLANNED`): platform-independent request routing, context
+  budgeting, model metadata, tool schemas, diagnostic records, settings. No UI, no network.
+- `desktop/poki-inference` (new crate, `PLANNED`): llama.cpp backend (GGUF, CPU first, CUDA/AMD
+  when detected, configurable GPU offload, quantized KV cache where supported). Must not start
+  an HTTP server. Optional; core app starts without it.
+- `desktop/poki-windows` (new crate or Tauri app, `PLANNED`): Windows adapters (UI Automation,
+  window enumeration, app launch, screen capture, input, clipboard), resource monitor, and the
+  Poki.exe shell.
+- Optional modules (OCR, vision, speech, memory, benchmarking) load only when enabled; a missing
+  module must not prevent startup. Unsupported capabilities return explicit errors.
+
+## First steps completed in this batch
+
+- Architecture decision recorded above.
+- Versioned shared data contracts started in `shared/contracts/` (JSON Schema, draft-free simple
+  subset for easy validation in Swift, Rust and JavaScript):
+  - `inference-record.schema.json`
+  - `diagnostic-export.schema.json`
+  - `tool-definition.schema.json`
+  - `conversation.schema.json`
+  - `model-metadata.schema.json`
+- Rationale: iOS diagnostics and the future Windows core must read and write the same records.
+  These files are data only. They do not change iOS behavior.
+
+## Next implementation steps (in order)
+
+1. Create `desktop/poki-core` with pure Rust types and tests that mirror the JSON contracts.
+2. Add a minimal Tauri 2 app (`Poki.exe`) with chat window, model selection and diagnostics;
+   it must start with no model and no network.
+3. Add llama.cpp GGUF CPU inference in `desktop/poki-inference` behind a trait; no Ollama or
+   external server. Verify with a small Qwen GGUF on real Windows hardware.
+4. Add Windows resource monitoring and memory-aware loading.
+5. Add Windows automation adapters (UI Automation first, coordinates only when verified).
+6. Packaging: PowerShell scripts for setup, build, test, package; portable ZIP; optional NSIS.
+   Product name `Poki`, executable `Poki.exe`; keep `Poki Setup` separate.
+
+## Acceptance criteria (not yet met)
+
+Poki.exe launches; interface loads; model import works; a compatible local model answers
+correctly; streaming works; diagnostics record inference; unloading works; CPU-only mode works;
+accelerated backend verified where hardware exists; offline local chat; a controlled Windows tool
+call succeeds; portable package runs on a clean compatible PC.
+
+## What needs a real Windows PC
+
+Everything runtime-related: compilation, WebView2 launch, llama.cpp CPU/GPU inference,
+automation, packaging smoke test. Nothing in this Linux environment is a Windows test.

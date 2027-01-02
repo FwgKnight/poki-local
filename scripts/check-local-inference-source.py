@@ -85,5 +85,27 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertEqual(len(re.findall(r'func test\w+\(', suite)), expected)
         self.assertIn('-only-testing:PokiTests/LocalMLXChatTransportTests', workflow)
 
+    def test_isolation_sequence_and_context_profiles(self):
+        isolation = (APP / 'Runtime/LocalInferenceIsolation.swift').read_text()
+        for stage in ('configParse', 'tokenizerLoad', 'tokenization', 'weightLoad', 'tensorAllocation',
+                      'prefill', 'singleToken', 'multiToken', 'gpuSync', 'decode', 'streaming', 'unload'):
+            self.assertIn(f'case {stage}', isolation)
+        self.assertNotIn('URLSession', isolation)
+        profile = (APP / 'Chat/LocalContextProfile.swift').read_text()
+        for name in ('minimal', 'conservative', 'balanced', 'extended'):
+            self.assertIn(f'case {name}', profile)
+        policy = (APP / 'Chat/LocalInferencePolicy.swift').read_text()
+        self.assertIn('recommendedProfile(headroom:', policy)
+        self.assertIn('LocalPressureGuard', profile)
+        model = (APP / 'History/BacktapeModel.swift').read_text()
+        self.assertIn('BacktapeTokenizerLoader(inputTokenLimit: profile.inputTokenLimit)', model)
+        self.assertIn('pressureGuard.refusal(profile: profile)', model)
+        diagnostics = (APP / 'Runtime/LocalInferenceDiagnostics.swift').read_text()
+        for expected in ('func csv()', 'func textReport(', 'enum LocalInferenceErrorKind', 'func classify('):
+            self.assertIn(expected, diagnostics)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalInferenceIsolationTests.swift').read_text()
+        self.assertGreaterEqual(len(re.findall(r'func test\w+\(', tests)), 8)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

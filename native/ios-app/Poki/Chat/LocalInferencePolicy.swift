@@ -29,6 +29,15 @@ enum LocalInferencePolicy {
         return headroom >= (alreadyLoaded ? minimumHeadroom : UInt64(weightBytes) + loadReserve)
     }
 
+    /// Pick the largest context profile whose conservative working reserve fits in the
+    /// memory that remains after loading. Returns nil when even loading is unsafe.
+    /// These are conservative testing configurations, not measured safe limits.
+    static func recommendedProfile(headroom: UInt64, weightBytes: Int64, alreadyLoaded: Bool) -> LocalContextProfile? {
+        guard canLoad(headroom: headroom, weightBytes: weightBytes, alreadyLoaded: alreadyLoaded) else { return nil }
+        let available = alreadyLoaded ? headroom : headroom - UInt64(weightBytes)
+        return LocalContextProfile.allCases.reversed().first { available >= minimumHeadroom + $0.workingReserve }
+    }
+
     /// Do not display hidden reasoning or partial opening/closing tags while streaming.
     static func visibleReply(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)

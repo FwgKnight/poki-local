@@ -240,3 +240,14 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - Rust: `cargo test --manifest-path windows/poki-core/Cargo.toml -q` and
   `cargo test --manifest-path windows/poki-cli/Cargo.toml -q` (Linux only, not Windows proof).
 - `LocalModelCatalogRoutingTests.swift` must run on Xcode or iPhone; not yet run.
+
+## Turn 16 checks
+
+- Added Swift tests (not compiled): `LocalDecisionEngineTests`, `LocalPerceptionTests`,
+  `LocalAdaptiveSkillsTests`. They cover zero model calls with a verified skill, ordered model
+  fallback, cloud refusal, Chinese loading OCR, fake template match, fingerprint, region changes,
+  unchanged-frame skip, schedule, parameter substitution, precondition refusal, macro screen
+  check, failed verification, recovery, success rate update and no single-success promotion.
+- Linux source check: `python3 scripts/check-local-inference-source.py`.
+- Existing math, routing, knowledge and latency Swift tests were not changed; their source
+  markers still pass the structural check. They still need Xcode to run.

@@ -235,3 +235,13 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
 - Extended the existing `LocalModelManager` catalog with capability flags, memory estimate,
   evidence level, filters and deterministic routing (`IMPLEMENTED_UNVERIFIED`, source only).
 - Added `LocalModelCatalogRoutingTests.swift` (not compiled).
+
+## Turn 16 (2027-01-02)
+
+- Added decision engine source (`LocalDecisionEngine.swift`), local perception source
+  (`LocalPerception.swift`) and adaptive skills source (`LocalAdaptiveSkills.swift`), all flags
+  default off and all `IMPLEMENTED_UNVERIFIED`; no working chat path change.
+- `AppleVisionOCRAdapter` now requests Chinese (`zh-Hans`, `zh-Hant`) and English recognition.
+- Added tests: `LocalDecisionEngineTests.swift`, `LocalPerceptionTests.swift`,
+  `LocalAdaptiveSkillsTests.swift` (not compiled).
+- Updated extension tracker sections 10, 11 and 12. Did not dispatch or cancel macOS runs.

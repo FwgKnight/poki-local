@@ -82,3 +82,50 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 | Cross-platform metadata kept | IMPLEMENTED_UNVERIFIED | platform assertions in round-trip test |
 | Encryption, schedule/checkpoint/retention/rollback | IMPLEMENTED_UNVERIFIED | `testPassphraseEncryption...`, `testBackupsSchedule...` |
 | Real iPhone compile and run | PLANNED | blocked by active run `53307500849`; no Xcode on Linux |
+
+## Section 10: Hierarchical decision engine (source only)
+
+Flag `poki.local.decision.engine.enabled` is default off. Source only, `IMPLEMENTED_UNVERIFIED`.
+
+| Item | Status | Notes |
+|---|---|---|
+| Ordered steps: read app state, recognize screen, app knowledge, verified skill, routine, verify, light local model, strong local model, cloud if allowed and worth it, record outcome | IMPLEMENTED_UNVERIFIED | `LocalDecisionEngine.decide`; each step adds `DecisionStepEvidence` with level, duration and evidence |
+| Verified skill or routine skips all model calls | IMPLEMENTED_UNVERIFIED | Test proves zero local and cloud model calls when a verified routine succeeds |
+| Unverified skill does not run | IMPLEMENTED_UNVERIFIED | Only `verified == true` matches run; otherwise falls through to local model |
+| Cloud only when mode allows it and it is worth it | IMPLEMENTED_UNVERIFIED | `DecisionMode.localOnly` and `localWithCloudFallback`; separate skip reason |
+| Outcome recorded | IMPLEMENTED_UNVERIFIED | `recordOutcome` called once per decision with evidence |
+| Fake state, fake skills and fake model tests | IMPLEMENTED_UNVERIFIED | `LocalDecisionEngineTests.swift` (not compiled) |
+| Real iPhone compile and default-path integration | PLANNED | Not wired to the working chat path; needs compile proof |
+
+## Section 11: Local perception (source only)
+
+Flag `poki.local.perception.enabled` is default off. Source only, `IMPLEMENTED_UNVERIFIED`.
+
+| Item | Status | Notes |
+|---|---|---|
+| OCR adapter protocol, Apple Vision implementation with Chinese, NotAvailable fallback | IMPLEMENTED_UNVERIFIED | Existing `OCRAdapter` and `AppleVisionOCRAdapter` now request `zh-Hans`, `zh-Hant`, `en-US`; `NotAvailableOCRAdapter` throws `.notAvailable` |
+| Template and icon matching on a small knowledge library | IMPLEMENTED_UNVERIFIED | `LocalTemplateMatcher` full-frame scan; `PerceptionKnowledgeLibrary` with size and count bounds |
+| Screen fingerprint from a cropped region hash | IMPLEMENTED_UNVERIFIED | `ScreenFingerprintHasher` SHA-256 over cropped grayscale bytes only |
+| Region comparison reports changed areas | IMPLEMENTED_UNVERIFIED | `LocalRegionComparer.compare` returns changed flag, ratio and bounding box per named region |
+| UI state classes normal, loading, dialog, interrupted, unknown | IMPLEMENTED_UNVERIFIED | `LocalUIStateClass` and `LocalPerceptionUIState.classify`; Chinese sample loading text covered |
+| Skip work on unchanged frames | IMPLEMENTED_UNVERIFIED | `LocalPerceptionGate.shouldProcess`; service test proves OCR runs once |
+| Event-driven plus configurable periodic check | IMPLEMENTED_UNVERIFIED | `LocalPerceptionSchedule.shouldCheck(event:now:)`; periodic interval 0 disables |
+| No fixed coordinates across devices or app versions | IMPLEMENTED_UNVERIFIED | Normalized regions and full-frame template scan; compatibility note on templates |
+| Fake image and fake OCR tests including Chinese and loading screen | IMPLEMENTED_UNVERIFIED | `LocalPerceptionTests.swift` (not compiled) |
+| Real iPhone Vision Chinese OCR and device frames | PLANNED | Needs iPhone and compile run |
+
+## Section 12: Adaptive skills (source only)
+
+Flag `poki.local.adaptive.skills.enabled` is default off. Source only, `IMPLEMENTED_UNVERIFIED`.
+
+| Item | Status | Notes |
+|---|---|---|
+| Versioned skill record with preconditions, app and screen state, typed parameters, expected outcome, alternate paths, verification, recovery, known failures, confidence, history, timing, compatibility | IMPLEMENTED_UNVERIFIED | `AdaptiveSkill` schema 1, `AdaptiveSkillStats`, `AdaptiveSkillHistoryEntry` |
+| Parameterized skills such as find general by name | IMPLEMENTED_UNVERIFIED | `{{name}}` substitution and typed parameter checks |
+| Recorded macros as skill parts with screen check before run | IMPLEMENTED_UNVERIFIED | Macro step needs screen check; refusal happens before macro runner call |
+| Refuse to run when precondition or verification cannot be satisfied, with reason | IMPLEMENTED_UNVERIFIED | `AdaptiveSkillError.preconditionRefused`, `macroScreenCheckRefused`, `verificationFailed` |
+| Alternate paths and recovery path | IMPLEMENTED_UNVERIFIED | Alternate condition hook; recovery steps run after primary error or failed verification |
+| Success history and success rate update | IMPLEMENTED_UNVERIFIED | `recordOutcome` updates attempts, successes, failures, rate, timing, confidence and history |
+| No promotion from a single success | IMPLEMENTED_UNVERIFIED | `AdaptiveSkillPromotionRule` needs at least 3 attempts, 0.8 success rate, 2 consecutive successes |
+| Tests: substitution, refusal, failed verification, recovery, repeated success rate, no single-success promotion | IMPLEMENTED_UNVERIFIED | `LocalAdaptiveSkillsTests.swift` (not compiled) |
+| Real iPhone execution and permission integration | PLANNED | Existing permission gate and compile run required |

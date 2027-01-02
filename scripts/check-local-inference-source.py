@@ -1082,6 +1082,51 @@ class LocalSourceChecks(unittest.TestCase):
         for expected in ('Section 2:', 'Section 3:', 'IMPLEMENTED_UNVERIFIED'):
             self.assertIn(expected, tracker)
 
+    def test_turn16_decision_perception_and_adaptive_skills(self):
+        runtime = ROOT / 'native/ios-app/Poki/Runtime'
+        decision = (runtime / 'LocalDecisionEngine.swift').read_text()
+        for expected in ('poki.local.decision.engine.enabled', 'enum DecisionLevel',
+                         'case readAppState', 'case recognizeScreen', 'case appKnowledge',
+                         'case matchVerifiedSkill', 'case runRoutine', 'case verifyResult',
+                         'case lightLocalModel', 'case strongLocalModel', 'case cloudModel',
+                         'case recordOutcome', 'struct LocalDecisionEngine', 'allowsCloud'):
+            self.assertIn(expected, decision)
+        perception = (runtime / 'LocalPerception.swift').read_text()
+        for expected in ('poki.local.perception.enabled',
+                         'NotAvailableOCRAdapter', 'enum LocalUIStateClass', 'case loading',
+                         'case dialog', 'case interrupted', 'LocalTemplateMatcher',
+                         'ScreenFingerprintHasher', 'LocalRegionComparer', 'LocalPerceptionGate',
+                         'LocalPerceptionSchedule', '正在加载'):
+            self.assertIn(expected, perception)
+        vision = (runtime / 'LocalVisionPipeline.swift').read_text()
+        for expected in ('zh-Hans', 'zh-Hant', 'usesLanguageCorrection = true', 'protocol OCRAdapter'):
+            self.assertIn(expected, vision)
+        skills = (runtime / 'LocalAdaptiveSkills.swift').read_text()
+        for expected in ('poki.local.adaptive.skills.enabled', 'struct AdaptiveSkill',
+                         'AdaptiveSkillRecovery', 'AdaptiveSkillKnownFailure',
+                         'AdaptiveSkillCompatibility', 'AdaptiveSkillPromotionRule',
+                         'preconditionRefused', 'verificationFailed', 'macroScreenCheckRefused',
+                         'substitute', 'minimumAttempts = 3', 'minimumSuccessRate = 0.8'):
+            self.assertIn(expected, skills)
+        tests_dir = ROOT / 'native/ios-app/PokiTests'
+        d_tests = (tests_dir / 'LocalDecisionEngineTests.swift').read_text()
+        for expected in ('testVerifiedSkillCoversCaseWithZeroModelCalls', 'modelCalls, 0',
+                         'testCloudRefusedWhenModeDoesNotAllowOrNotWorthIt'):
+            self.assertIn(expected, d_tests)
+        p_tests = (tests_dir / 'LocalPerceptionTests.swift').read_text()
+        for expected in ('testChineseLoadingAndDialogScreensClassified', 'testTemplateMatchingFindsPatternWithoutFixedCoordinates',
+                         'testFingerprintChangesOnlyWhenCroppedRegionChanges',
+                         'testRegionComparisonReportsChangedAreas', 'testGateAndConfigurableEventPeriodicSchedule'):
+            self.assertIn(expected, p_tests)
+        s_tests = (tests_dir / 'LocalAdaptiveSkillsTests.swift').read_text()
+        for expected in ('testParameterSubstitutionAndTypedValidation', 'testPreconditionRefusalSaysWhyAndRecordsNoAttempt',
+                         'testFailedVerificationRefusesAndRecordsFailure', 'testRecoveryPathTakenWhenPrimaryFails',
+                         'testSuccessRateUpdatesAndSingleSuccessDoesNotPromote'):
+            self.assertIn(expected, s_tests)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Section 10:', 'Section 11:', 'Section 12:', 'IMPLEMENTED_UNVERIFIED'):
+            self.assertIn(expected, tracker)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

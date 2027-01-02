@@ -233,7 +233,9 @@ struct AppleVisionOCRAdapter: OCRAdapter {
         guard let image = Self.makeCGImage(frame) else { throw OCRFailure.invalidImage }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
+        request.usesLanguageCorrection = true
+        // Chinese sample support for local perception: Simplified, Traditional and English.
+        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
             try handler.perform([request])

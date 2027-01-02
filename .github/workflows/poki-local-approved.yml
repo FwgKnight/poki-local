@@ -56,12 +56,25 @@ jobs:
             -only-testing:PokiTests/LocalMLXChatTransportTests \
             -only-testing:PokiTests/AppRoutinePolicyTests \
             -only-testing:PokiTests/ModelUsesTests \
-            -only-testing:PokiTests/InstalledAppFreshnessTests CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= 2>&1 | tee build/fork-tests.log
+            -only-testing:PokiTests/InstalledAppFreshnessTests \
+            -only-testing:PokiTests/LocalInferenceIsolationTests \
+            -only-testing:PokiTests/AdvancedDiagnosticsTests \
+            -only-testing:PokiTests/LocalInferenceLifecycleTests \
+            -only-testing:PokiTests/LocalValidationLabTests \
+            -only-testing:PokiTests/LocalModelManagerTests \
+            -only-testing:PokiTests/LocalBenchmarkLabTests \
+            -only-testing:PokiTests/LocalMemoryStoreTests \
+            -only-testing:PokiTests/LocalPermissionTests \
+            -only-testing:PokiTests/LocalIntegrationTests \
+            -only-testing:PokiTests/LocalVisionPipelineTests \
+            -only-testing:PokiTests/LocalConfirmationTests \
+            -only-testing:PokiTests/LocalTaskManagerTests \
+            -only-testing:PokiTests/LocalSpeechTests CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= 2>&1 | tee build/fork-tests.log
           python3 - <<'PY'
           import re
           from pathlib import Path
           log = Path('build/fork-tests.log').read_text(errors='replace')
-          for suite, expected in {'LocalMLXChatTransportTests':27, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5}.items():
+          for suite, expected in {'LocalMLXChatTransportTests':27, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5, 'LocalInferenceIsolationTests':10, 'AdvancedDiagnosticsTests':11, 'LocalInferenceLifecycleTests':10, 'LocalValidationLabTests':16, 'LocalModelManagerTests':12, 'LocalBenchmarkLabTests':7, 'LocalMemoryStoreTests':10, 'LocalPermissionTests':9, 'LocalIntegrationTests':9, 'LocalVisionPipelineTests':9, 'LocalConfirmationTests':6, 'LocalTaskManagerTests':8, 'LocalSpeechTests':5}.items():
               passed = set(re.findall(r"Test Case '-\[[^\]]*\b" + suite + r" (test\w+)\]' passed", log))
               if len(passed) < expected:
                   raise SystemExit(f'{suite}: only {len(passed)}/{expected} required tests reported passing')

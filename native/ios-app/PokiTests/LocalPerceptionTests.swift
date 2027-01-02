@@ -140,4 +140,53 @@ final class LocalPerceptionTests: XCTestCase {
         let flagOff = LocalPerceptionFlags.enabled(in: UserDefaults(suiteName: "LocalPerceptionTests-\(UUID().uuidString)")!)
         XCTAssertFalse(flagOff)
     }
+
+    private final class FakeFrameSource: LocalPerceptionFrameSource {
+        let sourceName = "fake_frame_source"
+        var calls = 0
+        var result: Result<ImageFrame, Error>
+        init(result: Result<ImageFrame, Error>) { self.result = result }
+        func captureFrame() throws -> ImageFrame {
+            calls += 1
+            return try result.get()
+        }
+    }
+
+    func testFrameSourceIsFlagGatedAndFakeSourceFeedsPerception() {
+        let suite = "LocalPerceptionTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let fake = FakeFrameSource(result: .success(frame()))
+        let ocr = FakeOCR(result: .success(OCRResult(blocks: blocks(["联系人"]), engine: "fake_ocr")))
+        let service = LocalPerceptionService(adapter: ocr)
+        let off = service.inspect(source: fake, appBundleID: "com.apple.contacts", defaults: defaults)
+        XCTAssertTrue(off.skipped)
+        XCTAssertEqual(off.evidence, "perception flag is off")
+        XCTAssertEqual(fake.calls, 0, "flag off must not capture a frame")
+        XCTAssertEqual(ocr.calls, 0, "flag off must not run OCR")
+
+        defaults.set(true, forKey: LocalPerceptionFlags.enabledKey)
+        let on = service.inspect(source: fake, appBundleID: "com.apple.contacts", defaults: defaults)
+        XCTAssertFalse(on.skipped)
+        XCTAssertEqual(fake.calls, 1)
+        XCTAssertEqual(ocr.calls, 1)
+        XCTAssertEqual(on.uiState, .normal)
+        XCTAssertTrue(on.evidence.contains("ocr=fake_ocr"))
+        XCTAssertTrue(on.evidence.contains("blocks=1"))
+    }
+
+    func testScreenshotFrameSourceUsesPipelineAndRefusesBadImage() {
+        let source = LocalScreenshotPipelineFrameSource { Data([0, 1, 2, 3]) }
+        XCTAssertEqual(source.sourceName, "screenshot_pipeline")
+        XCTAssertThrowsError(try source.captureFrame())
+        let failing = FakeFrameSource(result: .failure(LocalPerceptionError.invalidFrame))
+        let suite = "LocalPerceptionTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(true, forKey: LocalPerceptionFlags.enabledKey)
+        let service = LocalPerceptionService(adapter: NotAvailableOCRAdapter())
+        let snapshot = service.inspect(source: failing, appBundleID: "com.apple.contacts", defaults: defaults)
+        XCTAssertFalse(snapshot.skipped)
+        XCTAssertTrue(snapshot.evidence.contains("frame source fake_frame_source failed"))
+        XCTAssertEqual(failing.calls, 1)
+    }
 }

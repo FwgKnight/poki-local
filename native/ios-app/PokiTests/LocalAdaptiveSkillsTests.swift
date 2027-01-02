@@ -205,4 +205,64 @@ final class LocalAdaptiveSkillsTests: XCTestCase {
         }
         XCTAssertFalse(LocalAdaptiveSkillFlags.enabled(in: UserDefaults(suiteName: "LocalAdaptiveSkillsTests-\(UUID().uuidString)")!))
     }
+
+    private func copySkill(_ skill: AdaptiveSkill, version: Int, name: String? = nil) -> AdaptiveSkill {
+        AdaptiveSkill(schemaVersion: skill.schemaVersion, id: skill.id, name: name ?? skill.name,
+                      version: version, appBundleID: skill.appBundleID, description: skill.description,
+                      preconditions: skill.preconditions, parameters: skill.parameters, steps: skill.steps,
+                      alternatePaths: skill.alternatePaths, verification: skill.verification,
+                      recovery: skill.recovery, knownFailures: skill.knownFailures,
+                      compatibility: skill.compatibility, confidence: skill.confidence,
+                      stats: skill.stats, history: skill.history)
+    }
+
+    func testAdaptiveSkillSaveLoadVersionBumpAndRollbackSurviveRestart() throws {
+        let persistence = InMemoryMemoryPersistence()
+        let fixed = Date(timeIntervalSince1970: 1_700_000_000)
+        let store = LocalMemoryStore(persistence: persistence, now: { fixed })
+        try store.reload()
+        let skillStore = LocalAdaptiveSkillStore(store: store, now: { fixed })
+        let v3 = makeSkill()
+        let saved = try skillStore.save(v3)
+        XCTAssertEqual(saved.format, AdaptiveSkillStoredPayload.currentFormat)
+        XCTAssertEqual(saved.compatibility.maximumAppVersion, "27.9")
+        XCTAssertEqual(try skillStore.load(id: v3.id)?.version, 3)
+        XCTAssertEqual(try skillStore.loadAll().map(\.version), [3])
+        XCTAssertEqual(store.records.filter { $0.kind == .skill }.count, 1)
+        XCTAssertTrue(store.records[0].tags.contains(LocalAdaptiveSkillStore.adaptiveTag))
+
+        // Restart: a new store object reads the same versioned knowledge data.
+        try store.reload()
+        let afterRestart = LocalAdaptiveSkillStore(store: store, now: { fixed })
+        let loaded = try afterRestart.load(id: v3.id)
+        XCTAssertEqual(loaded?.version, 3)
+        XCTAssertEqual(loaded?.compatibility.minimumAppVersion, "26.0")
+        XCTAssertEqual(loaded?.compatibility.maximumAppVersion, "27.9")
+        XCTAssertEqual(loaded?.compatibility.minimumIOS, "18.0")
+
+        // Version bump keeps the older version in the skill's own record history.
+        let v4 = copySkill(v3, version: 4, name: "Find general by name v4")
+        try afterRestart.save(v4, reason: "new screen label")
+        try store.reload()
+        let afterBump = LocalAdaptiveSkillStore(store: store, now: { fixed })
+        XCTAssertEqual(try afterBump.load(id: v3.id)?.version, 4)
+        XCTAssertTrue(try afterBump.revisions(id: v3.id).contains { revision in
+            revision.version == 3 && revision.compatibility.maximumAppVersion == "27.9"
+        })
+        XCTAssertEqual(store.records.filter { $0.kind == .skill }.count, 1)
+
+        // Rollback restores version 3 and keeps version 4 in history. Nothing is dropped.
+        let rolledBack = try afterBump.rollback(id: v3.id, toVersion: 3, reason: "label was wrong")
+        XCTAssertEqual(rolledBack.version, 3)
+        try store.reload()
+        let afterRollback = LocalAdaptiveSkillStore(store: store, now: { fixed })
+        XCTAssertEqual(try afterRollback.load(id: v3.id)?.version, 3)
+        XCTAssertTrue(try afterRollback.revisions(id: v3.id).contains { $0.version == 4 })
+        XCTAssertEqual(store.records.count, 1)
+        XCTAssertThrowsError(try afterRollback.rollback(id: v3.id, toVersion: 1)) { error in
+            XCTAssertEqual(error as? AdaptiveSkillStoreError,
+                           .versionNotFound(skillID: v3.id, version: 1))
+        }
+        XCTAssertNil(try afterRollback.load(id: "missing-skill"))
+    }
 }

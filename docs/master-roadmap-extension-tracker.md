@@ -68,7 +68,8 @@ Windows runtime test and no Windows UI build.
 | Knowledge export/import in Rust: same ZIP shape, manifest, counts, checksums, cross-profile refusal | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/knowledge_archive.rs`; `Poki-Knowledge-Backup.zip` stored ZIP; Linux tests for round trip, corrupt archive, bad checksum and profile mismatch |
 | Operating modes in Rust: 12 modes and Local Only cloud gate matching iOS | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/modes.rs`; Linux tests for each mode and Local Only refusal |
 | `poki-cli` commands: `knowledge add/list/use-profile/export/import`, `mode set/show` | IMPLEMENTED_UNVERIFIED | Plain output tested on Linux; not run on Windows |
-| Real Windows run of new commands | PLANNED | Needs Windows PC; Linux pass is not Windows evidence |
+| Windows core workflow: manual dispatch on `windows-latest`, `cargo test` for core and CLI, `package-portable.ps1`, upload `Poki-Portable.zip` | IMPLEMENTED_UNVERIFIED | Turn 21: `.github/workflows/poki-windows-core.yml`; free hosted runner only, no custom timeout; result recorded in turn 21 report |
+| Real Windows PC run of new commands | PLANNED | Cloud `windows-latest` run is separate from the owner's PC; check the turn 21 report for the actual result |
 
 ## Section 20: Request diagnostics (source only, both platforms)
 
@@ -82,6 +83,7 @@ off by default. Source only, `IMPLEMENTED_UNVERIFIED`.
 | Four separate fields: model suggestion, attempted, confirmed, verified | IMPLEMENTED_UNVERIFIED | `modelSuggestion`, `modelAttempted`, `modelConfirmed`, `modelVerified` on both platforms |
 | No raw user text by default | IMPLEMENTED_UNVERIFIED | No raw user text field in either record; tests check serialized output has no user text field; flag off records nothing |
 | UI reads the record | IMPLEMENTED_UNVERIFIED | Existing `AdvancedDiagnosticsView` adds a "Structured request record" disclosure in "Local AI request" |
+| Skill and perception timing in the record | IMPLEMENTED_UNVERIFIED | Turn 21: `perceptionMs` and `skillMs` on both `LocalRequestTimingDiagnostics` and Rust `RequestTimingDiagnostics`; shown in `requestLines()`; not compiled |
 | Real device/Windows proof | PLANNED | Needs Xcode compile and Windows run |
 
 ## Section 6: Persistent knowledge store
@@ -166,6 +168,7 @@ Flag `poki.local.perception.enabled` is default off. Source only, `IMPLEMENTED_U
 | Event-driven plus configurable periodic check | IMPLEMENTED_UNVERIFIED | `LocalPerceptionSchedule.shouldCheck(event:now:)`; periodic interval 0 disables |
 | No fixed coordinates across devices or app versions | IMPLEMENTED_UNVERIFIED | Normalized regions and full-frame template scan; compatibility note on templates |
 | Fake image and fake OCR tests including Chinese and loading screen | IMPLEMENTED_UNVERIFIED | `LocalPerceptionTests.swift` (not compiled) |
+| One real frame source behind a protocol, existing screenshot pipeline implementation, fake for tests, default-off flag, no new permissions | IMPLEMENTED_UNVERIFIED | Turn 21: `LocalPerceptionFrameSource`, `LocalScreenshotPipelineFrameSource` using `LocalScreenshotPipeline.frame(fromPNG:)`, flag-gated `inspect(source:)`; fake source and flag-off test in `LocalPerceptionTests.swift` (not compiled) |
 | Real iPhone Vision Chinese OCR and device frames | PLANNED | Needs iPhone and compile run |
 
 ## Section 12: Adaptive skills (source only)
@@ -182,6 +185,7 @@ Flag `poki.local.adaptive.skills.enabled` is default off. Source only, `IMPLEMEN
 | Success history and success rate update | IMPLEMENTED_UNVERIFIED | `recordOutcome` updates attempts, successes, failures, rate, timing, confidence and history |
 | No promotion from a single success | IMPLEMENTED_UNVERIFIED | `AdaptiveSkillPromotionRule` needs at least 3 attempts, 0.8 success rate, 2 consecutive successes |
 | Tests: substitution, refusal, failed verification, recovery, repeated success rate, no single-success promotion | IMPLEMENTED_UNVERIFIED | `LocalAdaptiveSkillsTests.swift` (not compiled) |
+| Persist adaptive skills in the knowledge store as their own `.skill` kind with version, history and compatibility; save, load, version bump and rollback tests | IMPLEMENTED_UNVERIFIED | Turn 21: `LocalAdaptiveSkillStore.swift` stores versioned `AdaptiveSkillStoredPayload` in `LocalMemoryStore` `.skill` records tagged `adaptive-skill`; tests reopen the store, bump 3 to 4, roll back 4 to 3 and keep one record; Swift not compiled |
 | Real iPhone execution and permission integration | PLANNED | Existing permission gate and compile run required |
 
 ## Section 13: Learning and optimisation (source only)

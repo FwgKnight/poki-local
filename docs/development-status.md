@@ -317,3 +317,25 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
   `LocalRequestDiagnosticsTests.swift` not compiled. Source check script updated.
 - Updated extension tracker with Windows parity and section 20. See turn 20 report for queue
   timeline, disk before/after and new remote head.
+
+## Turn 21 (2027-01-02)
+
+- Compile retry policy: dispatched experimental builds and watched queue cancellations. See the
+  turn 21 report for each run id, creation time and ending.
+- Adaptive skills now persist in the existing knowledge store as `.skill` records tagged
+  `adaptive-skill` (`Runtime/LocalAdaptiveSkillStore.swift`). The record text is versioned JSON
+  with the skill, compatibility and its own revision history. Save, load, version bump and
+  rollback tests reopen the store; rollback keeps the replaced version. Swift tests are not compiled.
+- Perception has one frame source behind `LocalPerceptionFrameSource`:
+  `LocalScreenshotPipelineFrameSource` uses the existing screenshot PNG data and
+  `LocalScreenshotPipeline.frame(fromPNG:)`. The flag-gated `inspect(source:)` does no capture,
+  OCR or template work while `poki.local.perception.enabled` is off. Analysis stays local and no
+  new permission is requested. Tests use a fake frame source (not compiled).
+- Request diagnostics now carry `perceptionMs` and `skillMs` on both platforms; the existing
+  `requestLines()` output shows both. Flags remain off by default.
+- Added manual Windows workflow `.github/workflows/poki-windows-core.yml` for `windows-latest`:
+  runs `cargo test` for `poki-core` and `poki-cli`, builds `Poki-Portable.zip` with
+  `windows/scripts/package-portable.ps1` and uploads it. Approved and Experimental workflows were
+  not changed. See the turn 21 report for the real Windows run result.
+- Updated extension tracker, development status and testing docs. Final queue state and disk
+  numbers are in the turn 21 report.

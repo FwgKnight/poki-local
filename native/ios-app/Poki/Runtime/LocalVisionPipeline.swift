@@ -1,4 +1,8 @@
 import Foundation
+#if canImport(CoreGraphics) && canImport(ImageIO)
+import CoreGraphics
+import ImageIO
+#endif
 #if canImport(Vision) && canImport(UIKit)
 import UIKit
 import Vision
@@ -85,6 +89,36 @@ enum LocalScreenshotPipeline {
             }
         }
         return ImageFrame(width: width, height: height, pixels: out, timestamp: frame.timestamp, id: frame.id)
+    }
+
+    /// Turns screenshot PNG data from the existing screenshot pipeline into one bounded,
+    /// normalized grayscale frame. No new permission is requested here.
+    static func frame(fromPNG data: Data, maxDimension: Int = maximumDimension) throws -> ImageFrame {
+        #if canImport(CoreGraphics) && canImport(ImageIO)
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw VisionPipelineError.invalidFrame
+        }
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { throw VisionPipelineError.invalidFrame }
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else {
+            throw VisionPipelineError.invalidFrame
+        }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let frame = ImageFrame(width: width, height: height, pixels: pixels) else {
+            throw VisionPipelineError.invalidFrame
+        }
+        return try normalise(frame, maxDimension: maxDimension)
+        #else
+        throw VisionPipelineError.invalidFrame
+        #endif
     }
 
     /// Ensures the frame is valid and fits within `maxDimension` on its longest side and within the

@@ -17,6 +17,7 @@ pub struct RequestToolCallDiagnostics {
 pub struct RequestTimingDiagnostics {
     pub total_ms: Option<f64>,
     pub perception_ms: Option<f64>,
+    pub skill_ms: Option<f64>,
     pub model_ms: Option<f64>,
     pub tool_ms: Option<f64>,
 }
@@ -85,6 +86,7 @@ impl RequestDiagnosticsRecord {
             ("timings", Json::object(vec![
                 ("totalMs", optional_number(self.timings.total_ms)),
                 ("perceptionMs", optional_number(self.timings.perception_ms)),
+                ("skillMs", optional_number(self.timings.skill_ms)),
                 ("modelMs", optional_number(self.timings.model_ms)),
                 ("toolMs", optional_number(self.timings.tool_ms)),
             ])),
@@ -316,7 +318,8 @@ mod tests {
             }],
             verification_result: "passed".into(), recoveries: vec!["one retry".into()],
             timings: RequestTimingDiagnostics {
-                total_ms: Some(120.0), perception_ms: Some(10.0), model_ms: Some(100.0), tool_ms: Some(10.0),
+                total_ms: Some(120.0), perception_ms: Some(10.0), skill_ms: Some(4.0),
+                model_ms: Some(100.0), tool_ms: Some(10.0),
             },
             memory_headroom_bytes: Some(900_000_000), heat_state: "nominal".into(),
             final_outcome: "success".into(), model_suggestion: Some("qwen3-1.7b".into()),
@@ -336,6 +339,7 @@ mod tests {
         let json = saved.to_json_string();
         assert!(json.contains("\"modelSuggestion\"") && json.contains("\"modelAttempted\"")
             && json.contains("\"modelConfirmed\"") && json.contains("\"modelVerified\""));
+        assert!(json.contains("\"perceptionMs\":10") && json.contains("\"skillMs\":4"));
         assert!(!json.to_lowercase().contains("raw_user_text"));
         assert!(!json.to_lowercase().contains("usertext"));
         assert!(path.with_file_name("request-diagnostics.json").exists());

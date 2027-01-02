@@ -196,6 +196,7 @@ struct LocalRequestToolCallDiagnostics: Codable, Equatable, Sendable {
 struct LocalRequestTimingDiagnostics: Codable, Equatable, Sendable {
     let totalMs: Double?
     let perceptionMs: Double?
+    let skillMs: Double?
     let modelMs: Double?
     let toolMs: Double?
 }
@@ -323,7 +324,7 @@ final class LocalRequestDiagnosticsStore {
             "tool_calls: \(toolText)",
             "verification: \(request.verificationResult)",
             "recoveries: \(request.recoveries.isEmpty ? "none" : request.recoveries.joined(separator: "; "))",
-            "timings_ms: total=\(number(request.timings.totalMs)) perception=\(number(request.timings.perceptionMs)) model=\(number(request.timings.modelMs)) tool=\(number(request.timings.toolMs))",
+            "timings_ms: total=\(number(request.timings.totalMs)) perception=\(number(request.timings.perceptionMs)) skill=\(number(request.timings.skillMs)) model=\(number(request.timings.modelMs)) tool=\(number(request.timings.toolMs))",
             "memory_headroom_bytes: \(request.memoryHeadroomBytes.map(String.init) ?? "n/a") heat: \(request.heatState)",
             "outcome: \(request.finalOutcome)",
             "model_suggestion: \(request.modelSuggestion ?? "none")",

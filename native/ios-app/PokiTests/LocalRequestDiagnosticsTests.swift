@@ -20,7 +20,7 @@ final class LocalRequestDiagnosticsTests: XCTestCase {
             toolCalls: [LocalRequestToolCallDiagnostics(name: "tap", argumentsValidated: true,
                                                         argumentKeys: ["x", "y"])],
             verificationResult: "passed", recoveries: ["one retry"],
-            timings: LocalRequestTimingDiagnostics(totalMs: 120, perceptionMs: 10, modelMs: 100, toolMs: 10),
+            timings: LocalRequestTimingDiagnostics(totalMs: 120, perceptionMs: 10, skillMs: 4, modelMs: 100, toolMs: 10),
             memoryHeadroomBytes: 900_000_000, heatState: "nominal", finalOutcome: "success",
             modelSuggestion: "qwen3-1.7b", modelAttempted: "qwen3-1.7b",
             modelConfirmed: "qwen3-1.7b", modelVerified: "qwen3-1.7b")
@@ -44,6 +44,7 @@ final class LocalRequestDiagnosticsTests: XCTestCase {
         XCTAssertTrue(lines.contains("model_verified: qwen3-1.7b"))
         XCTAssertTrue(lines.contains("path: deterministic route: local"))
         XCTAssertTrue(lines.contains("tool_calls: tap(validated=true, keys=x,y)"))
+        XCTAssertTrue(lines.contains("timings_ms: total=120.0 perception=10.0 skill=4.0 model=100.0 tool=10.0"))
         store.clear()
         XCTAssertNil(store.request)
     }
@@ -61,7 +62,7 @@ final class LocalRequestDiagnosticsTests: XCTestCase {
                     "memoryIDsUsed", "skillID", "skillConfidence", "deterministicOrModel",
                     "localOrCloud", "escalationReason", "contextUsedTokens", "contextLimitTokens",
                     "toolCalls", "argumentsValidated", "verificationResult", "recoveries",
-                    "timings", "memoryHeadroomBytes", "heatState", "finalOutcome"] {
+                    "timings", "perceptionMs", "skillMs", "memoryHeadroomBytes", "heatState", "finalOutcome"] {
             XCTAssertTrue(json.contains("\"\(key)\""), "missing \(key)")
         }
         XCTAssertFalse(json.lowercased().contains("usertext"))

@@ -1389,5 +1389,67 @@ class LocalSourceChecks(unittest.TestCase):
             self.assertIn(expected, tracker)
 
 
+    def test_turn21_skill_persistence_perception_source_and_windows_workflow(self):
+        runtime = ROOT / 'native/ios-app/Poki/Runtime'
+        skill_store = (runtime / 'LocalAdaptiveSkillStore.swift').read_text()
+        for expected in ('final class LocalAdaptiveSkillStore', 'static let adaptiveTag = "adaptive-skill"',
+                         'struct AdaptiveSkillStoredPayload', 'static let currentFormat = "poki.adaptive-skill.v1"',
+                         'var revisions: [AdaptiveSkillStoredRevision]', 'var compatibility: AdaptiveSkillCompatibility',
+                         'func save(', 'func load(id: String', 'func loadAll(',
+                         'func rollback(id: String, toVersion version: Int', 'store.add(kind: .skill',
+                         'store.update(id: record.id)', 'private let store: LocalMemoryStore'):
+            self.assertIn(expected, skill_store)
+        skills_tests = (ROOT / 'native/ios-app/PokiTests/LocalAdaptiveSkillsTests.swift').read_text()
+        for expected in ('testAdaptiveSkillSaveLoadVersionBumpAndRollbackSurviveRestart',
+                         'XCTAssertEqual(loaded?.compatibility.maximumAppVersion, "27.9")',
+                         'let v4 = copySkill(v3, version: 4', 'rollback(id: v3.id, toVersion: 3',
+                         'XCTAssertTrue(try afterRollback.revisions(id: v3.id).contains { $0.version == 4 })',
+                         'XCTAssertEqual(store.records.count, 1)'):
+            self.assertIn(expected, skills_tests)
+        perception = (runtime / 'LocalPerception.swift').read_text()
+        for expected in ('protocol LocalPerceptionFrameSource', 'func captureFrame() throws -> ImageFrame',
+                         'struct LocalScreenshotPipelineFrameSource', 'let sourceName = "screenshot_pipeline"',
+                         'LocalScreenshotPipeline.frame(fromPNG: data', 'guard LocalPerceptionFlags.enabled(in: defaults)',
+                         '"perception flag is off"', 'func inspect(source: LocalPerceptionFrameSource'):
+            self.assertIn(expected, perception)
+        vision = (runtime / 'LocalVisionPipeline.swift').read_text()
+        for expected in ('static func frame(fromPNG data: Data', 'CGImageSourceCreateWithData',
+                         'CGColorSpaceCreateDeviceGray()', 'return try normalise(frame, maxDimension: maxDimension)'):
+            self.assertIn(expected, vision)
+        perception_tests = (ROOT / 'native/ios-app/PokiTests/LocalPerceptionTests.swift').read_text()
+        for expected in ('private final class FakeFrameSource: LocalPerceptionFrameSource',
+                         'testFrameSourceIsFlagGatedAndFakeSourceFeedsPerception',
+                         'XCTAssertEqual(fake.calls, 0, "flag off must not capture a frame")',
+                         'XCTAssertEqual(ocr.calls, 0, "flag off must not run OCR")',
+                         'testScreenshotFrameSourceUsesPipelineAndRefusesBadImage'):
+            self.assertIn(expected, perception_tests)
+        swift_diag = (runtime / 'LocalRequestDiagnostics.swift').read_text()
+        for expected in ('let perceptionMs: Double?', 'let skillMs: Double?', 'skill=\\(number(request.timings.skillMs))'):
+            self.assertIn(expected, swift_diag)
+        diag = (ROOT / 'windows/poki-core/src/diagnostics.rs').read_text()
+        for expected in ('pub perception_ms: Option<f64>', 'pub skill_ms: Option<f64>',
+                         '("perceptionMs", optional_number(self.timings.perception_ms))',
+                         '("skillMs", optional_number(self.timings.skill_ms))',
+                         'skill_ms: Some(4.0)', '\\"skillMs\\":4'):
+            self.assertIn(expected, diag)
+        swift_diag_tests = (ROOT / 'native/ios-app/PokiTests/LocalRequestDiagnosticsTests.swift').read_text()
+        self.assertIn('skillMs: 4', swift_diag_tests)
+        self.assertIn('skill=4.0', swift_diag_tests)
+        workflow = (ROOT / '.github/workflows/poki-windows-core.yml').read_text()
+        for expected in ('on:\n  workflow_dispatch:', 'runs-on: windows-latest', 'cancel-in-progress: false',
+                         'cargo test --manifest-path windows/poki-core/Cargo.toml',
+                         'cargo test --manifest-path windows/poki-cli/Cargo.toml',
+                         './windows/scripts/package-portable.ps1 -Version 0.1.0-dev -Commit ${{ github.sha }}',
+                         'dist/windows/Poki-Portable.zip', 'uses: actions/upload-artifact@v4',
+                         'if-no-files-found: error'):
+            self.assertIn(expected, workflow)
+        self.assertNotIn('timeout-minutes', workflow)
+        self.assertNotIn('self-hosted', workflow)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Persist adaptive skills in the knowledge store', 'One real frame source behind a protocol',
+                         'Skill and perception timing in the record', 'Windows core workflow'):
+            self.assertIn(expected, tracker)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

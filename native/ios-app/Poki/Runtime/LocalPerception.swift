@@ -319,6 +319,30 @@ struct LocalPerceptionSchedule: Equatable, Sendable {
 
 // MARK: Perception snapshot service
 
+/// One frame source behind a protocol. The real source uses the existing screenshot data
+/// pipeline and its grayscale frame conversion. Tests replace it with a fake.
+protocol LocalPerceptionFrameSource {
+    var sourceName: String { get }
+    func captureFrame() throws -> ImageFrame
+}
+
+struct LocalScreenshotPipelineFrameSource: LocalPerceptionFrameSource {
+    let sourceName = "screenshot_pipeline"
+    let maximumDimension: Int
+    let capturePNG: () throws -> Data
+
+    init(maximumDimension: Int = LocalScreenshotPipeline.maximumDimension,
+         capturePNG: @escaping () throws -> Data) {
+        self.maximumDimension = maximumDimension
+        self.capturePNG = capturePNG
+    }
+
+    func captureFrame() throws -> ImageFrame {
+        let data = try capturePNG()
+        return try LocalScreenshotPipeline.frame(fromPNG: data, maxDimension: maximumDimension)
+    }
+}
+
 struct LocalPerceptionSnapshot: Equatable, Sendable {
     let fingerprint: ScreenFingerprint?
     let uiState: LocalUIStateClass
@@ -345,6 +369,28 @@ final class LocalPerceptionService {
         self.gate = gate
         self.library = library
         self.fingerprintRegion = fingerprintRegion
+    }
+
+    /// Flag-gated path from a real frame source. With the default-off flag it does no capture,
+    /// no OCR and no template work. Analysis stays local and requests no new permission.
+    func inspect(source: LocalPerceptionFrameSource, appBundleID: String?,
+                 checkRegions: [PerceptionRegion] = [],
+                 threshold: Double = LocalScreenshotPipeline.changeThreshold,
+                 defaults: UserDefaults = .standard) -> LocalPerceptionSnapshot {
+        guard LocalPerceptionFlags.enabled(in: defaults) else {
+            return LocalPerceptionSnapshot(fingerprint: nil, uiState: .unknown, text: "",
+                                           matches: [], regionChanges: [], skipped: true,
+                                           evidence: "perception flag is off")
+        }
+        do {
+            let frame = try source.captureFrame()
+            return inspect(frame: frame, appBundleID: appBundleID,
+                           checkRegions: checkRegions, threshold: threshold)
+        } catch {
+            return LocalPerceptionSnapshot(fingerprint: nil, uiState: .unknown, text: "",
+                                           matches: [], regionChanges: [], skipped: false,
+                                           evidence: "frame source \(source.sourceName) failed: \(String(describing: error))")
+        }
     }
 
     func inspect(frame: ImageFrame, appBundleID: String?,

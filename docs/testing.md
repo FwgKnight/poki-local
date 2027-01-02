@@ -309,3 +309,18 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - Structural check: `python3 scripts/check-local-inference-source.py` includes
   `test_turn20_windows_parity_and_request_diagnostics`.
 - Linux test passes are not Windows or iOS evidence.
+
+## Turn 21 skill persistence, perception frame source, timing and Windows workflow
+
+- Swift tests added (not compiled on Linux): `LocalAdaptiveSkillsTests.testAdaptiveSkillSaveLoadVersionBumpAndRollbackSurviveRestart`,
+  `LocalPerceptionTests.testFrameSourceIsFlagGatedAndFakeSourceFeedsPerception`,
+  `LocalPerceptionTests.testScreenshotFrameSourceUsesPipelineAndRefusesBadImage`, and the
+  `skillMs` / `perceptionMs` timing checks in `LocalRequestDiagnosticsTests`.
+- Rust tests: `cargo test --manifest-path windows/poki-core/Cargo.toml` includes `skillMs` and
+  `perceptionMs` in the structured request diagnostics test.
+- CLI tests: `cargo test --manifest-path windows/poki-cli/Cargo.toml`.
+- Structural check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn21_skill_persistence_perception_source_and_windows_workflow`.
+- Windows workflow: `.github/workflows/poki-windows-core.yml` runs real `windows-latest` tests,
+  packages `Poki-Portable.zip` and uploads it. Its result is reported in the turn 21 report, not
+  assumed from Linux.

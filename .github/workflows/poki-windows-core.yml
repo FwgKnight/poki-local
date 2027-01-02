@@ -1,0 +1,47 @@
+name: Poki Windows core
+
+# Manual-only Windows runner check for the Rust core and CLI.
+# Runs real Windows tests, builds the portable package and uploads it.
+# Free public hosted runner only. No custom timeout. Does not edit the
+# Approved or Experimental workflows.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poki-windows-core
+  cancel-in-progress: false
+
+jobs:
+  windows-core:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Rust toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Test poki-core
+        run: cargo test --manifest-path windows/poki-core/Cargo.toml
+      - name: Test poki-cli
+        run: cargo test --manifest-path windows/poki-cli/Cargo.toml
+      - name: Build portable ZIP
+        shell: pwsh
+        run: ./windows/scripts/package-portable.ps1 -Version 0.1.0-dev -Commit ${{ github.sha }}
+      - name: Show portable package files
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/windows | Format-Table Name, Length
+          if (Test-Path dist/windows/Poki-Portable.zip.sha256) { Get-Content dist/windows/Poki-Portable.zip.sha256 }
+      - name: Upload Poki-Portable.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: Poki-Windows-core-build-${{ github.run_number }}
+          path: |
+            dist/windows/Poki-Portable.zip
+            dist/windows/Poki-Portable.zip.sha256
+          if-no-files-found: error
+          retention-days: 7

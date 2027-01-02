@@ -1315,6 +1315,79 @@ class LocalSourceChecks(unittest.TestCase):
                          'Keeps its own version history'):
             self.assertIn(expected, tracker)
 
+    def test_turn20_windows_parity_and_request_diagnostics(self):
+        core = ROOT / 'windows/poki-core/src'
+        for name in ('json.rs', 'knowledge.rs', 'knowledge_archive.rs', 'modes.rs'):
+            self.assertTrue((core / name).exists(), name)
+        lib = (core / 'lib.rs').read_text()
+        for expected in ('pub mod json;', 'pub mod knowledge;', 'pub mod knowledge_archive;', 'pub mod modes;'):
+            self.assertIn(expected, lib)
+        knowledge = (core / 'knowledge.rs').read_text()
+        for expected in ('CURRENT_SCHEMA_VERSION: u32 = 2', 'LocalMemoryKind::ALL',
+                         'pub const ALL: [LocalMemoryKind; 18]', 'UnsupportedVersion',
+                         'migrated', 'migration must not drop old records', 'KnowledgeQuery', 'fn search',
+                         'add_record', 'set_active_profile', 'promote'):
+            self.assertIn(expected, knowledge)
+        self.assertEqual(knowledge.count('    UserNote,'), 1)
+        archive = (core / 'knowledge_archive.rs').read_text()
+        for expected in ('Poki-Knowledge-Backup.zip', 'manifest.json', 'sha256', 'profile mismatch',
+                         'corrupt_archive_and_bad_checksum_are_refused', 'checksum mismatch',
+                         'corrupt archive', 'export_archive', 'restore_archive',
+                         'export_from_experimental_refuses_production_import_unless_explicit'):
+            self.assertIn(expected, archive)
+        modes = (core / 'modes.rs').read_text()
+        for expected in ('LocalOnly', 'Automatic', 'Hybrid', 'CloudPreferred', 'MaximumSpeed',
+                         'MaximumAccuracy', 'BatterySaver', 'Learning', 'Benchmark',
+                         'Experimental', 'CleanSlate', 'Custom', 'Nothing was sent.',
+                         'cloud_decision', 'pub const ALL: [OperatingMode; 12]'):
+            self.assertIn(expected, modes)
+        cli = (ROOT / 'windows/poki-cli/src/lib.rs').read_text()
+        for expected in ('"knowledge" => knowledge', '"mode" => mode_command',
+                         '"export" =>', '"import" =>', '"use-profile" =>',
+                         'Mode set to', 'Imported {} records', 'Exported {} records',
+                         'fn knowledge_commands_export_import_and_plain_output',
+                         'fn knowledge_import_refuses_profile_mismatch_with_plain_message',
+                         'fn mode_commands_set_local_only_and_refuse_cloud'):
+            self.assertIn(expected, cli)
+        diagnostics = (core / 'diagnostics.rs').read_text()
+        for expected in ('pub struct RequestDiagnosticsRecord', 'request_diagnostics_enabled: false',
+                         'fn record_request', 'model_suggestion', 'model_attempted',
+                         'model_confirmed', 'model_verified', 'why_model_chosen',
+                         'screen_state', 'memory_ids_used', 'skill_id', 'skill_confidence',
+                         'deterministic_or_model', 'local_or_cloud', 'escalation_reason',
+                         'context_used_tokens', 'tool_calls', 'arguments_validated',
+                         'verification_result', 'recoveries', 'timings', 'memory_headroom_bytes',
+                         'heat_state', 'final_outcome', 'fn request_record_is_structured_default_off_and_keeps_four_model_fields'):
+            self.assertIn(expected, diagnostics)
+        swift = (ROOT / 'native/ios-app/Poki/Runtime/LocalRequestDiagnostics.swift').read_text()
+        for expected in ('enum LocalRequestDiagnosticsFlags', 'enabledKey = "poki.local.requestDiagnostics.enabled"',
+                         'struct LocalRequestDiagnosticsRecord', 'private(set) var request:',
+                         'func recordRequest(', 'guard LocalRequestDiagnosticsFlags.enabled',
+                         'func requestLines()', 'modelSuggestion', 'modelAttempted',
+                         'modelConfirmed', 'modelVerified', 'whyModelChosen', 'appState',
+                         'screenState', 'memoryIDsUsed', 'skillID', 'skillConfidence',
+                         'deterministicOrModel', 'localOrCloud', 'escalationReason',
+                         'contextUsedTokens', 'toolCalls', 'argumentsValidated',
+                         'verificationResult', 'recoveries', 'timings', 'memoryHeadroomBytes',
+                         'heatState', 'finalOutcome'):
+            self.assertIn(expected, swift)
+        self.assertNotIn('rawUserText', swift)
+        self.assertNotIn('userText', swift)
+        self.assertNotIn('pub raw_user_text', diagnostics)
+        self.assertNotIn('raw_user_text', swift)
+        view = (ROOT / 'native/ios-app/Poki/Debug/AdvancedDiagnosticsView.swift').read_text()
+        self.assertIn('LocalRequestDiagnosticsStore.shared.requestLines()', view)
+        swift_tests = (ROOT / 'native/ios-app/PokiTests/LocalRequestDiagnosticsTests.swift').read_text()
+        for expected in ('testRequestDiagnosticsFlagDefaultsOffAndUsesExistingStore',
+                         'testStructuredRecordHasAllFieldsFourModelFieldsAndNoRawUserTextField',
+                         'LocalRequestDiagnosticsFlags.enabled(in: defaults)',
+                         'XCTAssertNil(store.request', 'store.requestLines()'):
+            self.assertIn(expected, swift_tests)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Windows parity (turn 20', 'Section 20:', 'Request diagnostics',
+                         'modelSuggestion', 'No raw user text by default'):
+            self.assertIn(expected, tracker)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

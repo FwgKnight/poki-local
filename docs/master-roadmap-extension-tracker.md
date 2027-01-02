@@ -57,6 +57,33 @@ Automatic. Source only, `IMPLEMENTED_UNVERIFIED`; no screen work and no working 
 - Local Only uses one cloud gate for every cloud path and returns a plain message: the cloud path was refused and nothing was sent.
 - Tests: `LocalOperatingModeTests.swift` (not compiled).
 
+## Windows parity (turn 20, Rust core on Linux tests; NOT Windows proof)
+
+All items are `IMPLEMENTED_UNVERIFIED` on Windows. Rust unit tests run on Linux only; no
+Windows runtime test and no Windows UI build.
+
+| Item | Status | Notes |
+|---|---|---|
+| Knowledge store in Rust: 18 kinds, profile, tags, timestamps, importance, schema version, search and filters, versioned JSON in app data folder | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/knowledge.rs`, `paths.knowledge_file`; migrates older files, refuses newer schemas, never drops records; Linux tests pass |
+| Knowledge export/import in Rust: same ZIP shape, manifest, counts, checksums, cross-profile refusal | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/knowledge_archive.rs`; `Poki-Knowledge-Backup.zip` stored ZIP; Linux tests for round trip, corrupt archive, bad checksum and profile mismatch |
+| Operating modes in Rust: 12 modes and Local Only cloud gate matching iOS | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/modes.rs`; Linux tests for each mode and Local Only refusal |
+| `poki-cli` commands: `knowledge add/list/use-profile/export/import`, `mode set/show` | IMPLEMENTED_UNVERIFIED | Plain output tested on Linux; not run on Windows |
+| Real Windows run of new commands | PLANNED | Needs Windows PC; Linux pass is not Windows evidence |
+
+## Section 20: Request diagnostics (source only, both platforms)
+
+Flag `poki.local.requestDiagnostics.enabled` is default off on iOS; Rust request diagnostics flag is
+off by default. Source only, `IMPLEMENTED_UNVERIFIED`.
+
+| Item | Status | Notes |
+|---|---|---|
+| One structured record per request in the existing diagnostics type | IMPLEMENTED_UNVERIFIED | Extended `LocalRequestDiagnosticsStore` (`LocalRequestDiagnosticsRecord`) and Rust `FileDiagnosticsSink` (`RequestDiagnosticsRecord`); no second diagnostics system |
+| Holds mode, model, backend, why chosen, app/screen state, memory ids, skill/confidence, path, local/cloud, escalation, context, tool calls/validated arguments, verification, recoveries, timings, memory/heat, final outcome | IMPLEMENTED_UNVERIFIED | Both platforms; tool call stores name, validated flag and argument keys only |
+| Four separate fields: model suggestion, attempted, confirmed, verified | IMPLEMENTED_UNVERIFIED | `modelSuggestion`, `modelAttempted`, `modelConfirmed`, `modelVerified` on both platforms |
+| No raw user text by default | IMPLEMENTED_UNVERIFIED | No raw user text field in either record; tests check serialized output has no user text field; flag off records nothing |
+| UI reads the record | IMPLEMENTED_UNVERIFIED | Existing `AdvancedDiagnosticsView` adds a "Structured request record" disclosure in "Local AI request" |
+| Real device/Windows proof | PLANNED | Needs Xcode compile and Windows run |
+
 ## Section 6: Persistent knowledge store
 
 | Item | Status | Notes |

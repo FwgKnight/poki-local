@@ -27,6 +27,11 @@ struct AdvancedDiagnosticsView: View {
     var body: some View {
         List {
             Section("Local AI request") {
+                DisclosureGroup("Structured request record") {
+                    ForEach(LocalRequestDiagnosticsStore.shared.requestLines(), id: \.self) { line in
+                        Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
                 DisclosureGroup("Prompt token table") {
                     ForEach(LocalRequestDiagnosticsStore.shared.promptTokenRows(), id: \.self) { line in
                         Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)

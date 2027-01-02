@@ -1,21 +1,157 @@
 //! File-backed diagnostics sink. Metadata-only events, bounded to 100 lines, atomic rewrite.
+//! Turn 20 section 20 adds one structured request record into this same diagnostics type.
 
+use crate::json::Json;
 use crate::traits::{DiagnosticEvent, DiagnosticsError, DiagnosticsSink};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestToolCallDiagnostics {
+    pub name: String,
+    pub arguments_validated: bool,
+    pub argument_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestTimingDiagnostics {
+    pub total_ms: Option<f64>,
+    pub perception_ms: Option<f64>,
+    pub model_ms: Option<f64>,
+    pub tool_ms: Option<f64>,
+}
+
+/// One structured record per request. No raw user text field exists in this type.
+/// The four model fields stay separate: suggestion, attempted, confirmed, verified.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestDiagnosticsRecord {
+    pub mode: String,
+    pub model: String,
+    pub backend: String,
+    pub why_model_chosen: String,
+    pub app_state: String,
+    pub screen_state: String,
+    pub memory_ids_used: Vec<String>,
+    pub skill_id: Option<String>,
+    pub skill_confidence: Option<f64>,
+    pub deterministic_or_model: String,
+    pub local_or_cloud: String,
+    pub escalation_reason: Option<String>,
+    pub context_used_tokens: u32,
+    pub context_limit_tokens: u32,
+    pub tool_calls: Vec<RequestToolCallDiagnostics>,
+    pub verification_result: String,
+    pub recoveries: Vec<String>,
+    pub timings: RequestTimingDiagnostics,
+    pub memory_headroom_bytes: Option<u64>,
+    pub heat_state: String,
+    pub final_outcome: String,
+    pub model_suggestion: Option<String>,
+    pub model_attempted: Option<String>,
+    pub model_confirmed: Option<String>,
+    pub model_verified: Option<String>,
+}
+
+impl RequestDiagnosticsRecord {
+    pub fn to_json(&self) -> Json {
+        let optional_string = |value: &Option<String>| match value {
+            Some(v) => Json::string(v), None => Json::Null,
+        };
+        let optional_number = |value: Option<f64>| match value {
+            Some(v) => Json::Number(v), None => Json::Null,
+        };
+        Json::object(vec![
+            ("mode", Json::string(&self.mode)),
+            ("model", Json::string(&self.model)),
+            ("backend", Json::string(&self.backend)),
+            ("whyModelChosen", Json::string(&self.why_model_chosen)),
+            ("appState", Json::string(&self.app_state)),
+            ("screenState", Json::string(&self.screen_state)),
+            ("memoryIdsUsed", Json::array(self.memory_ids_used.iter().map(Json::string).collect())),
+            ("skillId", optional_string(&self.skill_id)),
+            ("skillConfidence", optional_number(self.skill_confidence)),
+            ("deterministicOrModel", Json::string(&self.deterministic_or_model)),
+            ("localOrCloud", Json::string(&self.local_or_cloud)),
+            ("escalationReason", optional_string(&self.escalation_reason)),
+            ("contextUsedTokens", Json::Number(self.context_used_tokens as f64)),
+            ("contextLimitTokens", Json::Number(self.context_limit_tokens as f64)),
+            ("toolCalls", Json::array(self.tool_calls.iter().map(|call| Json::object(vec![
+                ("name", Json::string(&call.name)),
+                ("argumentsValidated", Json::Bool(call.arguments_validated)),
+                ("argumentKeys", Json::array(call.argument_keys.iter().map(Json::string).collect())),
+            ])).collect())),
+            ("verificationResult", Json::string(&self.verification_result)),
+            ("recoveries", Json::array(self.recoveries.iter().map(Json::string).collect())),
+            ("timings", Json::object(vec![
+                ("totalMs", optional_number(self.timings.total_ms)),
+                ("perceptionMs", optional_number(self.timings.perception_ms)),
+                ("modelMs", optional_number(self.timings.model_ms)),
+                ("toolMs", optional_number(self.timings.tool_ms)),
+            ])),
+            ("memoryHeadroomBytes", match self.memory_headroom_bytes { Some(v) => Json::Number(v as f64), None => Json::Null }),
+            ("heatState", Json::string(&self.heat_state)),
+            ("finalOutcome", Json::string(&self.final_outcome)),
+            ("modelSuggestion", optional_string(&self.model_suggestion)),
+            ("modelAttempted", optional_string(&self.model_attempted)),
+            ("modelConfirmed", optional_string(&self.model_confirmed)),
+            ("modelVerified", optional_string(&self.model_verified)),
+        ])
+    }
+
+    pub fn to_json_string(&self) -> String { self.to_json().stringify() }
+}
 
 pub struct FileDiagnosticsSink {
     path: PathBuf,
     events: Vec<DiagnosticEvent>,
     limit: usize,
+    request_diagnostics_enabled: bool,
+    latest_request: Option<RequestDiagnosticsRecord>,
 }
 
 impl FileDiagnosticsSink {
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, DiagnosticsError> {
         let path = path.into();
-        let mut sink = Self { path, events: Vec::new(), limit: 100 };
+        let mut sink = Self {
+            path, events: Vec::new(), limit: 100, request_diagnostics_enabled: false,
+            latest_request: None,
+        };
         sink.reload()?;
         Ok(sink)
+    }
+
+    pub fn request_diagnostics_enabled(&self) -> bool { self.request_diagnostics_enabled }
+
+    pub fn set_request_diagnostics_enabled(&mut self, enabled: bool) {
+        self.request_diagnostics_enabled = enabled;
+    }
+
+    pub fn latest_request(&self) -> Option<&RequestDiagnosticsRecord> {
+        self.latest_request.as_ref()
+    }
+
+    /// Records one structured request only when the default-off request flag is on.
+    pub fn record_request(&mut self, record: RequestDiagnosticsRecord) -> Result<bool, DiagnosticsError> {
+        if !self.request_diagnostics_enabled { return Ok(false); }
+        self.latest_request = Some(record);
+        self.save_request()?;
+        Ok(true)
+    }
+
+    fn request_path(&self) -> PathBuf {
+        self.path.with_file_name("request-diagnostics.json")
+    }
+
+    fn save_request(&self) -> Result<(), DiagnosticsError> {
+        let record = self.latest_request.as_ref().ok_or(DiagnosticsError::Storage("no request record"))?;
+        let path = self.request_path();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|_| DiagnosticsError::Storage("cannot create folder"))?;
+        }
+        let temp = path.with_extension("tmp");
+        fs::write(&temp, record.to_json_string()).map_err(|_| DiagnosticsError::Storage("cannot write request diagnostics"))?;
+        fs::rename(&temp, &path).map_err(|_| DiagnosticsError::Storage("cannot replace request diagnostics"))?;
+        Ok(())
     }
 
     pub fn path(&self) -> &Path {
@@ -160,6 +296,51 @@ mod tests {
         // Redaction normalizes the newline to a space; pipe and backslash survive the file round trip.
         assert_eq!(last.detail, "a|b\\c d");
         assert_eq!(last.code, None);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn request_record_is_structured_default_off_and_keeps_four_model_fields() {
+        let path = temp_file("request");
+        let mut sink = FileDiagnosticsSink::open(&path).unwrap();
+        assert!(!sink.request_diagnostics_enabled(), "request diagnostics flag defaults off");
+        let record = RequestDiagnosticsRecord {
+            mode: "Local Only".into(), model: "qwen3-1.7b".into(), backend: "mlx".into(),
+            why_model_chosen: "verified local match".into(), app_state: "active".into(),
+            screen_state: "normal".into(), memory_ids_used: vec!["mem-1".into()],
+            skill_id: Some("skill-1".into()), skill_confidence: Some(0.9),
+            deterministic_or_model: "deterministic".into(), local_or_cloud: "local".into(),
+            escalation_reason: None, context_used_tokens: 512, context_limit_tokens: 4096,
+            tool_calls: vec![RequestToolCallDiagnostics {
+                name: "tap".into(), arguments_validated: true, argument_keys: vec!["x".into(), "y".into()],
+            }],
+            verification_result: "passed".into(), recoveries: vec!["one retry".into()],
+            timings: RequestTimingDiagnostics {
+                total_ms: Some(120.0), perception_ms: Some(10.0), model_ms: Some(100.0), tool_ms: Some(10.0),
+            },
+            memory_headroom_bytes: Some(900_000_000), heat_state: "nominal".into(),
+            final_outcome: "success".into(), model_suggestion: Some("qwen3-1.7b".into()),
+            model_attempted: Some("qwen3-1.7b".into()), model_confirmed: Some("qwen3-1.7b".into()),
+            model_verified: Some("qwen3-1.7b".into()),
+        };
+        assert_eq!(sink.record_request(record.clone()).unwrap(), false);
+        assert_eq!(sink.latest_request(), None);
+        assert!(!path.with_file_name("request-diagnostics.json").exists());
+        sink.set_request_diagnostics_enabled(true);
+        assert_eq!(sink.record_request(record.clone()).unwrap(), true);
+        let saved = sink.latest_request().unwrap();
+        assert_eq!(saved.model_suggestion.as_deref(), Some("qwen3-1.7b"));
+        assert_eq!(saved.model_attempted.as_deref(), Some("qwen3-1.7b"));
+        assert_eq!(saved.model_confirmed.as_deref(), Some("qwen3-1.7b"));
+        assert_eq!(saved.model_verified.as_deref(), Some("qwen3-1.7b"));
+        let json = saved.to_json_string();
+        assert!(json.contains("\"modelSuggestion\"") && json.contains("\"modelAttempted\"")
+            && json.contains("\"modelConfirmed\"") && json.contains("\"modelVerified\""));
+        assert!(!json.to_lowercase().contains("raw_user_text"));
+        assert!(!json.to_lowercase().contains("usertext"));
+        assert!(path.with_file_name("request-diagnostics.json").exists());
+        let reopened = FileDiagnosticsSink::open(&path).unwrap();
+        assert_eq!(reopened.request_diagnostics_enabled(), false);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }

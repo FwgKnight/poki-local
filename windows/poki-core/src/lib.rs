@@ -6,6 +6,10 @@
 pub mod catalog;
 pub mod diagnostics;
 pub mod inference;
+pub mod json;
+pub mod knowledge;
+pub mod knowledge_archive;
+pub mod modes;
 pub mod settings;
 pub mod settings_file;
 pub mod hardware;

@@ -293,3 +293,19 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
   `test_turn19_operating_modes_and_knowledge_portability`.
 - Rust checks on Linux: `cargo test --manifest-path windows/poki-core/Cargo.toml -q` and
   `cargo test --manifest-path windows/poki-cli/Cargo.toml -q`. These are not Windows or iOS proof.
+
+## Turn 20 Windows parity and request diagnostics
+
+- Rust tests: `cargo test --manifest-path windows/poki-core/Cargo.toml` covers JSON round trip,
+  knowledge store round trip/migration/refusal/search/promotion/revisions, archive round trip,
+  corrupt archive, bad checksum, profile mismatch, all 12 modes, Local Only gate and the
+  default-off structured request record with four model fields.
+- CLI tests: `cargo test --manifest-path windows/poki-cli/Cargo.toml` covers `knowledge add`,
+  `list`, `export`, `import`, repeat import, profile mismatch refusal, `mode show` and
+  `mode set local-only`.
+- Swift tests: `LocalRequestDiagnosticsTests.swift` covers default-off flag, recording through
+  the existing `LocalRequestDiagnosticsStore`, all record fields, four separate model fields,
+  no raw user text field and `requestLines()`. Not compiled on Linux.
+- Structural check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn20_windows_parity_and_request_diagnostics`.
+- Linux test passes are not Windows or iOS evidence.

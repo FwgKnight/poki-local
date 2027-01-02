@@ -179,6 +179,57 @@ struct LocalMathPresentation: Equatable, Sendable {
     }
 }
 
+enum LocalRequestDiagnosticsFlags {
+    /// Structured one-record-per-request diagnostics, section 20. Default off.
+    static let enabledKey = "poki.local.requestDiagnostics.enabled"
+    static func enabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledKey)
+    }
+}
+
+struct LocalRequestToolCallDiagnostics: Codable, Equatable, Sendable {
+    let name: String
+    let argumentsValidated: Bool
+    let argumentKeys: [String]
+}
+
+struct LocalRequestTimingDiagnostics: Codable, Equatable, Sendable {
+    let totalMs: Double?
+    let perceptionMs: Double?
+    let modelMs: Double?
+    let toolMs: Double?
+}
+
+/// One structured record per request, read by the existing Advanced Diagnostics store.
+/// No raw user text field exists here. The four model fields stay separate.
+struct LocalRequestDiagnosticsRecord: Codable, Equatable, Sendable {
+    let mode: String
+    let model: String
+    let backend: String
+    let whyModelChosen: String
+    let appState: String
+    let screenState: String
+    let memoryIDsUsed: [String]
+    let skillID: String?
+    let skillConfidence: Double?
+    let deterministicOrModel: String
+    let localOrCloud: String
+    let escalationReason: String?
+    let contextUsedTokens: Int
+    let contextLimitTokens: Int
+    let toolCalls: [LocalRequestToolCallDiagnostics]
+    let verificationResult: String
+    let recoveries: [String]
+    let timings: LocalRequestTimingDiagnostics
+    let memoryHeadroomBytes: Int64?
+    let heatState: String
+    let finalOutcome: String
+    let modelSuggestion: String?
+    let modelAttempted: String?
+    let modelConfirmed: String?
+    let modelVerified: String?
+}
+
 /// Last local request metadata shown in Advanced Diagnostics. No user prompt text is stored here
 /// except the calculation expression and the model's own reply for the math screen.
 @MainActor
@@ -189,12 +240,23 @@ final class LocalRequestDiagnosticsStore {
     private(set) var capacity: LocalCapacityDecision?
     private(set) var timeline: LocalTimingSummary?
     private(set) var math: LocalMathPresentation?
+    private(set) var request: LocalRequestDiagnosticsRecord?
 
     func recordPrompt(_ diagnostic: LocalPromptDiagnostic) { prompt = diagnostic }
     func recordCapacity(_ decision: LocalCapacityDecision) { capacity = decision }
     func recordTimeline(_ summary: LocalTimingSummary) { timeline = summary }
     func recordMath(_ presentation: LocalMathPresentation) { math = presentation }
-    func clear() { prompt = nil; capacity = nil; timeline = nil; math = nil }
+
+    /// Only records when the default-off flag is on. The same store the UI reads is used.
+    @discardableResult
+    func recordRequest(_ record: LocalRequestDiagnosticsRecord,
+                       defaults: UserDefaults = .standard) -> Bool {
+        guard LocalRequestDiagnosticsFlags.enabled(in: defaults) else { return false }
+        request = record
+        return true
+    }
+
+    func clear() { prompt = nil; capacity = nil; timeline = nil; math = nil; request = nil }
 
     func promptTokenRows() -> [String] {
         guard let prompt else { return ["No prompt token record yet."] }
@@ -240,5 +302,34 @@ final class LocalRequestDiagnosticsStore {
     func mathLines() -> [String] {
         guard let math else { return ["No math route recorded yet."] }
         return math.renderedText.components(separatedBy: "\n")
+    }
+
+    func requestLines() -> [String] {
+        guard let request else { return ["No structured request record yet."] }
+        func number(_ value: Double?) -> String { value.map { String(format: "%.1f", $0) } ?? "n/a" }
+        let toolText = request.toolCalls.isEmpty ? "none" : request.toolCalls.map { call in
+            "\(call.name)(validated=\(call.argumentsValidated), keys=\(call.argumentKeys.joined(separator: ",")))"
+        }.joined(separator: "; ")
+        return [
+            "mode: \(request.mode)",
+            "model: \(request.model) backend: \(request.backend)",
+            "why_model_chosen: \(request.whyModelChosen)",
+            "app_state: \(request.appState) screen_state: \(request.screenState)",
+            "memory_ids: \(request.memoryIDsUsed.joined(separator: ","))\(request.memoryIDsUsed.isEmpty ? "none" : "")",
+            "skill: \(request.skillID ?? "none") confidence: \(number(request.skillConfidence))",
+            "path: \(request.deterministicOrModel) route: \(request.localOrCloud)",
+            "escalation_reason: \(request.escalationReason ?? "none")",
+            "context: \(request.contextUsedTokens)/\(request.contextLimitTokens) tokens",
+            "tool_calls: \(toolText)",
+            "verification: \(request.verificationResult)",
+            "recoveries: \(request.recoveries.isEmpty ? "none" : request.recoveries.joined(separator: "; "))",
+            "timings_ms: total=\(number(request.timings.totalMs)) perception=\(number(request.timings.perceptionMs)) model=\(number(request.timings.modelMs)) tool=\(number(request.timings.toolMs))",
+            "memory_headroom_bytes: \(request.memoryHeadroomBytes.map(String.init) ?? "n/a") heat: \(request.heatState)",
+            "outcome: \(request.finalOutcome)",
+            "model_suggestion: \(request.modelSuggestion ?? "none")",
+            "model_attempted: \(request.modelAttempted ?? "none")",
+            "model_confirmed: \(request.modelConfirmed ?? "none")",
+            "model_verified: \(request.modelVerified ?? "none")",
+        ]
     }
 }

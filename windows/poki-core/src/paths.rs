@@ -62,6 +62,18 @@ impl AppPaths {
         self.root.join("tasks.json")
     }
 
+    pub fn knowledge_file(&self) -> PathBuf {
+        self.root.join("knowledge.json")
+    }
+
+    pub fn knowledge_archive_file(&self) -> PathBuf {
+        self.root.join("Poki-Knowledge-Backup.zip")
+    }
+
+    pub fn mode_file(&self) -> PathBuf {
+        self.root.join("mode.json")
+    }
+
     /// Creates the root and models folders. Fails with the real IO error when it cannot.
     pub fn ensure_dir(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(self.models_dir())
@@ -121,6 +133,9 @@ mod tests {
         assert_eq!(paths.settings_file(), base.join("settings.json"));
         assert_eq!(paths.diagnostics_file(), base.join("diagnostics.log"));
         assert_eq!(paths.tasks_file(), base.join("tasks.json"));
+        assert_eq!(paths.knowledge_file(), base.join("knowledge.json"));
+        assert_eq!(paths.knowledge_archive_file(), base.join("Poki-Knowledge-Backup.zip"));
+        assert_eq!(paths.mode_file(), base.join("mode.json"));
         paths.ensure_dir().expect("app data folders must be creatable");
         assert!(paths.models_dir().is_dir());
         assert!(paths.root().is_dir());

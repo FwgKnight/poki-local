@@ -291,3 +291,29 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
   `LocalKnowledgeTests.swift` (not compiled). Updated extension tracker sections 4, 6, 7 and 9.
 - No new macOS run was dispatched during the turn unless reported; see turn 19 report for the
   queue timeline and any fresh experimental dispatch.
+
+## Turn 20 (2027-01-02)
+
+- No new macOS run was dispatched. Queue checked at start and end; old runs `53319024550` and
+  `53318979531` ended `completed / failure` with jobs `cancelled` and empty steps (no compiler
+  error); fresh experimental `53320711584` stayed queued at the start check.
+- Windows Rust parity (Linux tests only, NOT Windows evidence):
+  - `windows/poki-core/src/json.rs`: dependency-free JSON parser/stringifier.
+  - `windows/poki-core/src/knowledge.rs`: knowledge store schema 2 with the same 18 kinds,
+    profiles, tags, timestamps, importance, revision history, search/filters, versioned JSON,
+    migration from older schemas, refusal of newer schemas and no record drop.
+  - `windows/poki-core/src/knowledge_archive.rs`: `Poki-Knowledge-Backup.zip` stored ZIP with
+    manifest, counts, per-file and archive checksums, export/import and cross-profile refusal.
+  - `windows/poki-core/src/modes.rs`: 12 operating modes and Local Only cloud gate matching iOS.
+  - `windows/poki-core/src/paths.rs`: app data paths for `knowledge.json`, archive and `mode.json`.
+  - `windows/poki-cli/src/lib.rs`: `knowledge add/list/use-profile/export/import` and
+    `mode set/show` commands with plain output; data defaults to app data folder.
+- Section 20 request diagnostics (source only, flags off by default) extended the existing
+  diagnostics types, no second system: Rust `RequestDiagnosticsRecord` in `FileDiagnosticsSink`
+  and iOS `LocalRequestDiagnosticsRecord` in `LocalRequestDiagnosticsStore`, shown in the existing
+  `AdvancedDiagnosticsView`. Four separate model fields (suggestion, attempted, confirmed,
+  verified); no raw user text field.
+- Tests: Rust core 50 passed, CLI 7 passed on Linux; new Swift tests
+  `LocalRequestDiagnosticsTests.swift` not compiled. Source check script updated.
+- Updated extension tracker with Windows parity and section 20. See turn 20 report for queue
+  timeline, disk before/after and new remote head.

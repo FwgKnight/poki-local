@@ -129,3 +129,42 @@ Flag `poki.local.adaptive.skills.enabled` is default off. Source only, `IMPLEMEN
 | No promotion from a single success | IMPLEMENTED_UNVERIFIED | `AdaptiveSkillPromotionRule` needs at least 3 attempts, 0.8 success rate, 2 consecutive successes |
 | Tests: substitution, refusal, failed verification, recovery, repeated success rate, no single-success promotion | IMPLEMENTED_UNVERIFIED | `LocalAdaptiveSkillsTests.swift` (not compiled) |
 | Real iPhone execution and permission integration | PLANNED | Existing permission gate and compile run required |
+
+## Section 13: Learning and optimisation (source only)
+
+Flag `poki.local.learning.enabled` is default off. Source only, `IMPLEMENTED_UNVERIFIED`.
+
+| Item | Status | Notes |
+|---|---|---|
+| Record each finished task with outcome, time, actions, wasted actions, wrong turns, recovery attempts, local/cloud calls, tokens, perception time, skill lookup time, resources and confidence | IMPLEMENTED_UNVERIFIED | `AdaptiveTaskRunRecord` and `AdaptiveResourceUsage`; every field is explicit input, none guessed |
+| Compare strategies for the same objective on reliability, speed, cost and risk; keep a reliable alternative | IMPLEMENTED_UNVERIFIED | `StrategyComparison`, `StrategyComparator`, `rankedComparisons`, `reliableAlternative`; reliability is the first rule |
+| Promotion thresholds: at least three attempts, minimum success rate and two successes in a row | IMPLEMENTED_UNVERIFIED | `StrategyPromotionRule` (3 attempts, 0.8 success rate, 2 consecutive successes) |
+| Version each strategy and allow rollback | IMPLEMENTED_UNVERIFIED | `AdaptiveStrategyVersion`, `addVersion`, `promote`, `rollback`, `backupVersion` |
+| Fake-run tests, including faster but less reliable loses | IMPLEMENTED_UNVERIFIED | `LocalLearningTests.swift` (not compiled) |
+| Real iPhone strategy learning | PLANNED | Needs compile proof and device runs |
+
+## Section 14: Benchmark harness (source only)
+
+Flag `poki.local.benchmark.enabled` is default off. Source only, `IMPLEMENTED_UNVERIFIED`.
+No preloaded app knowledge is shipped.
+
+| Item | Status | Notes |
+|---|---|---|
+| Generic harness: target app, objective text, recorded frames, report of what happened | IMPLEMENTED_UNVERIFIED | `BenchmarkFrame`, `BenchmarkObjective`, `BenchmarkReplayInput`, `BenchmarkHarnessRun` |
+| Offline replay of same input to compare two builds or two models | IMPLEMENTED_UNVERIFIED | Injected `BenchmarkRunner`; same objective order; `LocalBenchmarkComparisons.compare` |
+| Live mode classifies objective by type, complexity, familiarity, navigation and workload | IMPLEMENTED_UNVERIFIED | `BenchmarkClassifier` generic text and frame rules only; familiarity supplied from real history |
+| Normalise results by category | IMPLEMENTED_UNVERIFIED | `BenchmarkClassification.categoryKey`, `BenchmarkReport.categoryMetrics` |
+| Metrics: completion rate, median time, slow-case time, errors, recovery success, inference calls, cloud calls | IMPLEMENTED_UNVERIFIED | `BenchmarkMetricsCalculator`; slow case is 90th percentile |
+| Compare clean slate vs learned, local vs hybrid, model A vs B, cold vs warm | IMPLEMENTED_UNVERIFIED | `LocalBenchmarkComparisons.standardComparisons` |
+| Keep datasets and results across upgrades | IMPLEMENTED_UNVERIFIED | Versioned `BenchmarkArchive`, `BenchmarkArchiveStore`; legacy dataset list migrates, future schema refused |
+| Fake-run tests | IMPLEMENTED_UNVERIFIED | `LocalBenchmarkHarnessTests.swift` (not compiled) |
+| Real live benchmark on iPhone | PLANNED | DragonSanGuo is the first live target only; zero preloaded knowledge; needs compile proof and device runs |
+
+## Section 15: Benchmark methodology and live target
+
+| Item | Status | Notes |
+|---|---|---|
+| `docs/benchmark-methodology.md` states success and failure plainly | IMPLEMENTED_UNVERIFIED | Written; no result numbers claimed |
+| No app-specific knowledge shipped | IMPLEMENTED_UNVERIFIED | Source and tests contain no app-specific rules or answers |
+| DragonSanGuo marked only as first live target with zero preloaded knowledge | IMPLEMENTED_UNVERIFIED | Method and tracker only; no DragonSanGuo knowledge in source |
+| Real benchmark results on a phone | PLANNED | Needs Xcode compile and owner live runs |

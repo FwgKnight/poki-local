@@ -261,3 +261,17 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
   with no regression, memory, fork or simulator tests. Artifact name uses Experimental, short
   commit and build number; IPA is `Poki-experimental-<shortsha>.ipa`.
 - Queued run `53317372911` was left in place. See turn 17 report for dispatched run ids and state.
+
+## Turn 18 (2027-01-02)
+
+- Added learning and strategy optimisation source (`Runtime/LocalLearning.swift`), flag
+  `poki.local.learning.enabled` default off, `IMPLEMENTED_UNVERIFIED`; no working chat path change.
+- Added universal benchmark harness source (`Runtime/LocalBenchmarkHarness.swift`), flag
+  `poki.local.benchmark.enabled` default off, `IMPLEMENTED_UNVERIFIED`; no app-specific or
+  DragonSanGuo knowledge is included.
+- Added fake-run tests `LocalLearningTests.swift` and `LocalBenchmarkHarnessTests.swift` (not
+  compiled) and `docs/benchmark-methodology.md`.
+- Updated extension tracker sections 13, 14 and 15 with status words.
+- Queue at the turn 18 check: compile run `53317372911` ended `completed / failure` with job
+  `cancelled` and no compiler output; experimental `53319024550` and Pre-alpha `53318979531`
+  were still queued. No compiler error was available to fix and no new run was dispatched.

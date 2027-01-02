@@ -265,3 +265,17 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
   It runs dependency prep, pinned toolchain, project generation, compile, package and upload of
   `Poki-experimental-<shortsha>.ipa`. It has no test steps. A queued or failed run is not proof.
 - Swift tests remain uncompiled until a macOS runner finishes.
+
+## Turn 18 checks
+
+- Added Swift tests (not compiled): `LocalLearningTests` and `LocalBenchmarkHarnessTests`.
+  Learning tests use fake runs for field capture, promotion thresholds, faster-but-less-reliable
+  losing, versioning, backup alternative and rollback. Benchmark tests use a fake runner for
+  generic classification, metrics, category splits, build comparison, standard comparisons,
+  time-limit failure, archive reload/future-schema refusal and default-off flags.
+- Linux source check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn18_learning_benchmark_and_methodology`. It also checks the new source and tests have
+  no DragonSanGuo or app-specific knowledge.
+- Queue check: compile run `53317372911` ended `completed / failure` with job `cancelled` and no
+  steps; experimental `53319024550` and Pre-alpha `53318979531` stayed queued. A queued or
+  cancelled run is not compile proof.

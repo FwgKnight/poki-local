@@ -1192,6 +1192,75 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertNotIn('LocalMemoryStoreTests', wf)
         self.assertNotIn('actions/cache/save', wf)
 
+    def test_turn18_learning_benchmark_and_methodology(self):
+        runtime = APP / 'Runtime'
+        learning = (runtime / 'LocalLearning.swift').read_text()
+        for expected in ('poki.local.learning.enabled', 'struct AdaptiveTaskRunRecord',
+                         'outcome: AdaptiveTaskOutcome', 'durationSeconds', 'actionCount',
+                         'wastedActions', 'wrongTurns', 'recoveryAttempts', 'localModelCalls',
+                         'cloudModelCalls', 'inputTokens', 'outputTokens', 'perceptionSeconds',
+                         'skillLookupSeconds', 'resources: AdaptiveResourceUsage', 'confidence',
+                         'struct AdaptiveStrategyStats', 'struct AdaptiveStrategyVersion',
+                         'final class LocalStrategyLearningStore', 'func rankedComparisons',
+                         'reliableAlternative', 'minimumAttempts = 3', 'minimumSuccessRate = 0.8',
+                         'minimumConsecutiveSuccesses = 2', 'func promote(', 'func rollback(',
+                         'backupVersion', 'enum StrategyComparator', 'A faster but less reliable strategy loses'):
+            self.assertIn(expected, learning)
+        for forbidden in ('URLSession', 'BacktapeModel', 'DragonSanGuo', 'Dragonsanguo'):
+            self.assertNotIn(forbidden, learning)
+        benchmark = (runtime / 'LocalBenchmarkHarness.swift').read_text()
+        for expected in ('poki.local.benchmark.enabled', 'struct BenchmarkFrame',
+                         'struct BenchmarkObjective', 'struct BenchmarkReplayInput',
+                         'protocol UniversalBenchmarkRunner', 'enum BenchmarkKnowledgeMode', 'case cleanSlate',
+                         'case learned', 'enum BenchmarkInferenceMode', 'case localOnly', 'case hybrid',
+                         'enum BenchmarkThermalMode', 'case cold', 'case warm',
+                         'enum BenchmarkObjectiveType', 'enum BenchmarkComplexity',
+                         'enum BenchmarkFamiliarity', 'enum BenchmarkNavigation',
+                         'enum UniversalBenchmarkWorkload', 'struct BenchmarkClassification',
+                         'enum BenchmarkClassifier', 'struct BenchmarkMetrics', 'completionRate',
+                         'medianDurationSeconds', 'slowCaseDurationSeconds', 'errorCount',
+                         'recoverySuccessRate', 'totalInferenceCalls', 'totalCloudCalls',
+                         'categoryMetrics', 'struct BenchmarkReport', 'struct UniversalBenchmarkComparison',
+                         'standardComparisons', 'cleanSlate-vs-learned', 'local-vs-hybrid',
+                         'modelA-vs-modelB', 'cold-vs-warm', 'struct BenchmarkArchive',
+                         'final class BenchmarkArchiveStore', 'unsupportedSchema',
+                         'maxDurationSeconds'):
+            self.assertIn(expected, benchmark)
+        for forbidden in ('URLSession', 'BacktapeModel', 'DragonSanGuo', 'Dragonsanguo', 'Sanguo'):
+            self.assertNotIn(forbidden, benchmark)
+        tests_dir = ROOT / 'native/ios-app/PokiTests'
+        learning_tests = (tests_dir / 'LocalLearningTests.swift').read_text()
+        for name in ('testRecordFinishedTaskCapturesEveryRequiredField',
+                     'testPromotionThresholdsNeedThreeAttemptsSuccessRateAndTwoInRow',
+                     'testFasterButLessReliableStrategyLosesComparison',
+                     'testVersioningPromotionKeepsReliableAlternativeAndRollback'):
+            self.assertIn(name, learning_tests)
+        benchmark_tests = (tests_dir / 'LocalBenchmarkHarnessTests.swift').read_text()
+        for name in ('testGenericClassificationUsesNoAppKnowledge',
+                     'testOfflineReplayReportsAllMetricsAndCategoryBreakdown',
+                     'testReplaySameInputComparesTwoBuildsOrModels',
+                     'testStandardComparisonsCoverCleanLearnedLocalHybridModelsColdWarm',
+                     'testMaxDurationTurnsSlowSuccessIntoFailure',
+                     'testArchivePersistsDatasetsAndResultsAcrossReloadAndRefusesFutureSchema',
+                     'testFlagsDefaultOff'):
+            self.assertIn(name, benchmark_tests)
+        self.assertNotIn('DragonSanGuo', benchmark_tests)
+        self.assertIn('FakeUniversalBenchmarkRunner', benchmark_tests)
+        methodology = (ROOT / 'docs/benchmark-methodology.md').read_text()
+        for expected in ('What counts as success', 'What counts as failure',
+                         'No app-specific knowledge is shipped', 'first live target',
+                         'zero\npreloaded knowledge', 'Completion rate', 'Median time',
+                         'Slow-case time', 'Recovery success rate', 'clean slate vs learned',
+                         'local vs hybrid', 'model A vs model B', 'cold vs warm'):
+            self.assertIn(expected, methodology)
+        self.assertIn('DragonSanGuo is named only as the **first live target**', methodology)
+        self.assertNotIn('DragonSanGuo rules, selectors', benchmark)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Section 13:', 'Section 14:', 'Section 15:',
+                         'poki.local.learning.enabled', 'poki.local.benchmark.enabled',
+                         'zero preloaded knowledge', 'DragonSanGuo'):
+            self.assertIn(expected, tracker)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

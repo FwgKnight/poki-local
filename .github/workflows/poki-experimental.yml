@@ -1,0 +1,60 @@
+name: Poki experimental unsigned IPA
+
+# Manual-only experimental build. No regression tests, no memory tests, no fork tests,
+# no simulator checks. Dependency prep, pinned toolchain, generate project, compile,
+# package and upload one unsigned IPA. Uses a free public hosted runner only.
+# Does not edit or depend on the approved workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poki-experimental
+  cancel-in-progress: false
+
+jobs:
+  experimental:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Short commit
+        id: short
+        run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Dependency prep, pinned toolchain, generate project, compile and package
+        uses: ./.github/actions/build-ipa
+        with:
+          version: '0.5.7'
+          build: ${{ github.run_number }}
+          editions: external
+      - name: Name experimental IPA
+        run: |
+          set -euo pipefail
+          version="$(tr -d ' \n' < native/ios-app/VERSION)"
+          sha="${{ steps.short.outputs.sha }}"
+          build="${{ github.run_number }}"
+          cp out/Poki-external-unsigned.ipa "out/Poki-experimental-${sha}.ipa"
+          (cd out && shasum -a 256 "Poki-experimental-${sha}.ipa" > "Poki-experimental-${sha}.sha256")
+          {
+            echo "Channel: Experimental"
+            echo "Commit: $GITHUB_SHA"
+            echo "Short commit: ${sha}"
+            echo "Version: ${version}"
+            echo "Build: ${build}"
+            echo "File: Poki-experimental-${sha}.ipa"
+            echo "Signing: unsigned"
+          } > "out/Poki-experimental-${sha}.txt"
+          cat "out/Poki-experimental-${sha}.txt"
+          cat "out/Poki-experimental-${sha}.sha256"
+      - name: Upload Experimental unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Poki-experimental-${{ steps.short.outputs.sha }}-build-${{ github.run_number }}
+          path: |
+            out/Poki-experimental-${{ steps.short.outputs.sha }}.ipa
+            out/Poki-experimental-${{ steps.short.outputs.sha }}.sha256
+            out/Poki-experimental-${{ steps.short.outputs.sha }}.txt
+          if-no-files-found: error
+          retention-days: 7

@@ -13,6 +13,77 @@ enum ModelCompatibilityLabel: String, Codable, CaseIterable, Sendable {
     case unknown
 }
 
+/// Theoretical means no device or simulator run; verified means real run evidence exists.
+enum ModelEvidenceLevel: String, Codable, Sendable {
+    case theoretical
+    case verifiedOnSimulator = "verified_on_simulator"
+    case verifiedOnDevice = "verified_on_device"
+}
+
+enum ModelRequiredCapability: String, Sendable {
+    case chat
+    case toolCalling
+    case vision
+    case math
+    case structuredOutput
+}
+
+struct ModelCapabilityFlags: Codable, Equatable, Sendable {
+    let chat: Bool?
+    let toolCalling: Bool?
+    let vision: Bool?
+    let math: Bool?
+    let structuredOutput: Bool?
+
+    init(chat: Bool? = nil, toolCalling: Bool? = nil, vision: Bool? = nil, math: Bool? = nil, structuredOutput: Bool? = nil) {
+        self.chat = chat
+        self.toolCalling = toolCalling
+        self.vision = vision
+        self.math = math
+        self.structuredOutput = structuredOutput
+    }
+
+    /// nil means unknown, not supported. Unknown never passes a required capability filter.
+    func supports(_ capability: ModelRequiredCapability) -> Bool? {
+        switch capability {
+        case .chat: return chat
+        case .toolCalling: return toolCalling
+        case .vision: return vision
+        case .math: return math
+        case .structuredOutput: return structuredOutput
+        }
+    }
+}
+
+struct ModelMemoryEstimate: Codable, Equatable, Sendable {
+    let weightsBytes: Int64
+    let kvCacheBytesPerToken: Int64?
+    let runtimeOverheadBytes: Int64?
+    let safetyMarginBytes: Int64?
+
+    init(weightsBytes: Int64, kvCacheBytesPerToken: Int64? = nil,
+         runtimeOverheadBytes: Int64? = nil, safetyMarginBytes: Int64? = nil) {
+        self.weightsBytes = weightsBytes
+        self.kvCacheBytesPerToken = kvCacheBytesPerToken
+        self.runtimeOverheadBytes = runtimeOverheadBytes
+        self.safetyMarginBytes = safetyMarginBytes
+    }
+
+    /// nil when the KV cost is unknown; no number is guessed.
+    func estimatedResidentBytes(contextTokens: Int) -> Int64? {
+        guard contextTokens > 0, let kv = kvCacheBytesPerToken, kv >= 0 else { return nil }
+        let kvCost = kv.multipliedReportingOverflow(by: Int64(contextTokens))
+        guard !kvCost.overflow else { return nil }
+        var total = weightsBytes
+        for part in [kvCost.partialValue, runtimeOverheadBytes ?? 0, safetyMarginBytes ?? 0] {
+            let sum = total.addingReportingOverflow(part)
+            guard !sum.overflow else { return nil }
+            total = sum.partialValue
+        }
+        return total
+    }
+}
+
 struct ModelCatalogFile: Codable, Equatable, Sendable {
     let name: String
     let sizeBytes: Int64
@@ -48,6 +119,14 @@ struct ModelCatalogEntry: Codable, Equatable, Sendable {
     let compatibility: ModelCompatibilityLabel
     let measured: Bool
     let files: [ModelCatalogFile]
+    var capabilities: ModelCapabilityFlags? = nil
+    var memoryEstimate: ModelMemoryEstimate? = nil
+    var evidence: ModelEvidenceLevel? = nil
+
+    var resolvedEvidence: ModelEvidenceLevel {
+        if let evidence { return evidence }
+        return compatibility == .testedOnDevice && measured ? .verifiedOnDevice : .theoretical
+    }
 
     func validate() -> [String] {
         var errors: [String] = []
@@ -59,6 +138,16 @@ struct ModelCatalogEntry: Codable, Equatable, Sendable {
         if files.isEmpty { errors.append("entry has no files") }
         if compatibility == .testedOnDevice && !measured {
             errors.append("tested_on_device requires measured evidence")
+        }
+        if evidence == .verifiedOnDevice && !measured {
+            errors.append("verified_on_device requires measured evidence")
+        }
+        if let estimate = memoryEstimate {
+            if estimate.weightsBytes < 0 { errors.append("negative memory weightsBytes") }
+            if estimate.weightsBytes != sizeBytes {
+                errors.append("memoryEstimate.weightsBytes must match sizeBytes")
+            }
+            if let kv = estimate.kvCacheBytesPerToken, kv < 0 { errors.append("negative kvCacheBytesPerToken") }
         }
         for file in files { errors.append(contentsOf: file.validate()) }
         let total = files.reduce(Int64(0)) { $0 + $1.sizeBytes }
@@ -107,7 +196,10 @@ struct ModelCatalog: Codable, Equatable, Sendable {
                 files: [
                     ModelCatalogFile(name: "config.json", sizeBytes: 0, sha256: nil),
                     ModelCatalogFile(name: "model.safetensors", sizeBytes: 968_000_000, sha256: nil)
-                ]),
+                ],
+                capabilities: ModelCapabilityFlags(chat: true),
+                memoryEstimate: ModelMemoryEstimate(weightsBytes: 968_000_000),
+                evidence: .theoretical),
             ModelCatalogEntry(
                 schemaVersion: 1, id: "qwen35-2b", family: "Qwen 3.5",
                 revision: "674aaa7240b91e8012fcad5d791b7dfe5ba90207",
@@ -117,7 +209,10 @@ struct ModelCatalog: Codable, Equatable, Sendable {
                 files: [
                     ModelCatalogFile(name: "config.json", sizeBytes: 0, sha256: nil),
                     ModelCatalogFile(name: "model.safetensors", sizeBytes: 1_720_000_000, sha256: nil)
-                ])
+                ],
+                capabilities: ModelCapabilityFlags(chat: true),
+                memoryEstimate: ModelMemoryEstimate(weightsBytes: 1_720_000_000),
+                evidence: .theoretical)
         ])
 }
 
@@ -126,6 +221,87 @@ enum LocalModelNames {
         if value.isEmpty || value.count > 160 { return false }
         if value.contains("/") || value.contains("\\") || value.contains("..") || value.contains("\0") { return false }
         return value.allSatisfy { $0.isLetter || $0.isNumber || "-_.@".contains($0) }
+    }
+}
+
+// MARK: Catalog filters and deterministic routing (source only, no default behaviour change)
+
+struct ModelCatalogFilter: Equatable, Sendable {
+    var format: String? = nil
+    var quantization: String? = nil
+    var role: String? = nil
+    var family: String? = nil
+    var license: String? = nil
+    var maxSizeBytes: Int64? = nil
+    var minContextLimit: Int? = nil
+    var capability: ModelRequiredCapability? = nil
+    var compatibility: Set<ModelCompatibilityLabel>? = nil
+    var evidence: ModelEvidenceLevel? = nil
+    var excludeUnsupported: Bool = true
+    var maxEstimatedResidentBytes: Int64? = nil
+    var contextTokens: Int = 2_048
+
+    init() {}
+
+    func matches(_ entry: ModelCatalogEntry) -> Bool {
+        if let format, entry.format != format { return false }
+        if let quantization, entry.quantization != quantization { return false }
+        if let role, !entry.roles.contains(role) { return false }
+        if let family, entry.family != family { return false }
+        if let license, entry.license != license { return false }
+        if let maxSizeBytes, entry.sizeBytes > maxSizeBytes { return false }
+        if let minContextLimit, entry.contextLimit < minContextLimit { return false }
+        if let capability, entry.capabilities?.supports(capability) != true { return false }
+        if let compatibility, !compatibility.contains(entry.compatibility) { return false }
+        if excludeUnsupported && entry.compatibility == .unsupported { return false }
+        if let evidence, entry.resolvedEvidence != evidence { return false }
+        if let maxEstimatedResidentBytes {
+            guard let estimate = entry.memoryEstimate?.estimatedResidentBytes(contextTokens: contextTokens),
+                  estimate <= maxEstimatedResidentBytes else { return false }
+        }
+        return true
+    }
+}
+
+extension ModelCatalogEntry {
+    fileprivate var evidenceRank: Int {
+        switch resolvedEvidence {
+        case .verifiedOnDevice: return 3
+        case .verifiedOnSimulator: return 2
+        case .theoretical: return 1
+        }
+    }
+
+    fileprivate var compatibilityRank: Int {
+        switch compatibility {
+        case .testedOnDevice: return 5
+        case .likely: return 4
+        case .limited: return 3
+        case .unknown: return 2
+        case .notRecommended: return 1
+        case .unsupported: return 0
+        }
+    }
+}
+
+extension ModelCatalog {
+    func filtered(by filter: ModelCatalogFilter) -> [ModelCatalogEntry] {
+        entries.filter { filter.matches($0) }
+    }
+
+    /// Deterministic order: verified evidence first, then compatibility label, then smaller size, then id.
+    /// No remote fallback is offered. A model is only "verified" when its record has measured evidence.
+    func routingOrder(for role: String, filter: ModelCatalogFilter = ModelCatalogFilter(),
+                      contextTokens: Int = 2_048) -> [ModelCatalogEntry] {
+        var active = filter
+        active.role = role
+        active.contextTokens = contextTokens
+        return entries.filter { active.matches($0) }.sorted { lhs, rhs in
+            if lhs.evidenceRank != rhs.evidenceRank { return lhs.evidenceRank > rhs.evidenceRank }
+            if lhs.compatibilityRank != rhs.compatibilityRank { return lhs.compatibilityRank > rhs.compatibilityRank }
+            if lhs.sizeBytes != rhs.sizeBytes { return lhs.sizeBytes < rhs.sizeBytes }
+            return lhs.id < rhs.id
+        }
     }
 }
 
@@ -633,6 +809,26 @@ final class LocalModelManager {
         }
         let bytes = saved.files.reduce(Int64(0)) { $0 + (fs.fileSize(destination + "/" + $1.name) ?? 0) }
         return InstalledModel(manifest: saved, storageBytes: bytes, directory: destination)
+    }
+
+    // MARK: Catalog views and routing (additive; existing download path unchanged)
+
+    func catalogEntries(matching filter: ModelCatalogFilter = ModelCatalogFilter()) -> [ModelCatalogEntry] {
+        catalog.filtered(by: filter)
+    }
+
+    func recommendedModel(for role: String, filter: ModelCatalogFilter = ModelCatalogFilter(),
+                          contextTokens: Int = 2_048) -> ModelCatalogEntry? {
+        catalog.routingOrder(for: role, filter: filter, contextTokens: contextTokens).first
+    }
+
+    func compatibilityEvidence(for modelID: String) -> ModelEvidenceLevel? {
+        catalog.entry(id: modelID)?.resolvedEvidence
+    }
+
+    func hasVerifiedCompatibility(for modelID: String) -> Bool {
+        guard let entry = catalog.entry(id: modelID) else { return false }
+        return entry.resolvedEvidence == .verifiedOnDevice && entry.measured
     }
 
     // MARK: Cleanup

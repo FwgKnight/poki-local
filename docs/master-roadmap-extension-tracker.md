@@ -4,6 +4,35 @@ Status words: `IMPLEMENTED_UNVERIFIED` = source written and structural checks pa
 compiled on Linux and not run on iPhone; `PARTIAL_UNVERIFIED` = source present, needs the
 described runtime or platform proof; `PLANNED` = not built yet.
 
+## Section 2: Hugging Face model manager and catalog (source only)
+
+Status words are defined at the top. Work is wired into the existing `LocalModelManager`; no second model manager was added.
+
+| Item | Status | Notes |
+|---|---|---|
+| Catalog record from Hugging Face source with pinned repository and revision | PARTIAL_UNVERIFIED | Existing `ModelCatalogEntry` with source and pinned revision; no live Hugging Face fetch added |
+| License, size, context and file list fields | IMPLEMENTED_UNVERIFIED | Existing fields plus validation |
+| Capability fields (chat, tool calling, vision, math, structured output) | IMPLEMENTED_UNVERIFIED | `ModelCapabilityFlags`; nil means unknown and fails a required filter |
+| Memory estimate fields (weights, KV per token, overhead, safety margin) | IMPLEMENTED_UNVERIFIED | `ModelMemoryEstimate`; returns nil when KV is unknown, never guesses |
+| Filters by format, quantization, size, context, capability, compatibility, role, memory | IMPLEMENTED_UNVERIFIED | `ModelCatalogFilter` and `ModelCatalog.filtered(by:)` |
+| Theoretical vs verified compatibility kept apart | IMPLEMENTED_UNVERIFIED | `ModelEvidenceLevel`; `tested_on_device` and `verified_on_device` require measured evidence |
+| Catalog schema updated | IMPLEMENTED_UNVERIFIED | `shared/contracts/model-catalog.schema.json` optional fields |
+| New tests | IMPLEMENTED_UNVERIFIED | `LocalModelCatalogRoutingTests.swift` (not compiled) |
+| Live Hugging Face download and real iPhone proof | PLANNED | Needs network policy approval and a compile/device run |
+
+## Section 3: Model routing (source only)
+
+| Item | Status | Notes |
+|---|---|---|
+| Deterministic route by role from catalog | IMPLEMENTED_UNVERIFIED | `ModelCatalog.routingOrder(for:filter:contextTokens:)` |
+| Order verified evidence first, then compatibility, then smaller size, then id | IMPLEMENTED_UNVERIFIED | Pure sort rule |
+| Required capability filter | IMPLEMENTED_UNVERIFIED | Unknown capability is treated as not supported |
+| Memory limit filter uses known estimate only | IMPLEMENTED_UNVERIFIED | Unknown KV does not pass a memory cap |
+| Manager exposes filtered catalog, recommendation and evidence | IMPLEMENTED_UNVERIFIED | `LocalModelManager.catalogEntries`, `recommendedModel`, `compatibilityEvidence`, `hasVerifiedCompatibility` |
+| No cloud fallback when no local model matches | IMPLEMENTED_UNVERIFIED | Returns nil; does not call a cloud model |
+| Default chat path unchanged | IMPLEMENTED_UNVERIFIED | New methods are additive; existing download and chat path not changed |
+| Real iPhone compile and route test | PLANNED | Needs compile-check run and device |
+
 ## Section 6: Persistent knowledge store
 
 | Item | Status | Notes |

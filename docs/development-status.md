@@ -224,3 +224,14 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
   merge, selective restore/replace, migration, profile isolation, promotion, permission non-restore,
   secret refusal, cross-platform metadata, encryption, backups). Existing `LocalMemoryStoreTests`
   updated for 18 kinds and schema 3 refusal. Swift tests not compiled here.
+
+## Turn 15 (2027-01-02)
+
+- Added manual-only `.github/workflows/poki-compile-check.yml`: builds app and tests for testing
+  on a hosted macOS runner with no IPA, no signing, no artifact upload and no cache push.
+  Registered the workflow on fork `main`; actual jobs run from `local-debug`.
+- Compile run state is recorded in the turn 15 report. A queued run is not compile proof.
+- Added `config/compatibility.json`, `docs/upstream-compatibility.md` and `docs/modularity-plan.md`.
+- Extended the existing `LocalModelManager` catalog with capability flags, memory estimate,
+  evidence level, filters and deterministic routing (`IMPLEMENTED_UNVERIFIED`, source only).
+- Added `LocalModelCatalogRoutingTests.swift` (not compiled).

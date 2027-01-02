@@ -230,3 +230,13 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - `LocalMemoryStoreTests` kept and updated to the new schema version and 18 kinds.
 - Structural check: `python3 scripts/check-local-inference-source.py` includes
   `test_turn14_knowledge_subsystem`.
+
+## Turn 15 checks
+
+- Compile proof: `.github/workflows/poki-compile-check.yml`, manual dispatch on `local-debug`.
+  Command: `xcodebuild build-for-testing -project native/ios-app/Poki.xcodeproj -scheme Poki -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/compile-check -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO`.
+  This runs on the macOS runner only; a queued run proves nothing.
+- Source checks: `python3 scripts/check-local-inference-source.py` (includes turn 15 checks).
+- Rust: `cargo test --manifest-path windows/poki-core/Cargo.toml -q` and
+  `cargo test --manifest-path windows/poki-cli/Cargo.toml -q` (Linux only, not Windows proof).
+- `LocalModelCatalogRoutingTests.swift` must run on Xcode or iPhone; not yet run.

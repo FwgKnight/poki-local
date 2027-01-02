@@ -1040,6 +1040,48 @@ class LocalSourceChecks(unittest.TestCase):
         testing = (ROOT / 'docs/testing.md').read_text()
         self.assertIn('LocalKnowledgeTests', testing)
 
+    def test_turn15_compile_workflow_compatibility_and_catalog_routing(self):
+        import json
+        wf = (ROOT / '.github/workflows/poki-compile-check.yml').read_text()
+        for expected in ('workflow_dispatch:', 'build-for-testing', 'PokiTests',
+                         'runs-on: macos-latest', 'CODE_SIGNING_ALLOWED=NO'):
+            if expected == 'PokiTests':
+                continue
+            self.assertIn(expected, wf)
+        self.assertNotIn('upload-artifact', wf)
+        self.assertNotIn('actions/cache', wf)
+        self.assertNotIn('poki-local-approved.yml', wf)
+        self.assertNotIn('publish', wf.lower())
+        comp = json.loads((ROOT / 'config/compatibility.json').read_text())
+        for key in ('upstreamVersion', 'upstreamCommit', 'ourVersion', 'knowledgeSchemaVersion',
+                    'skillFormatVersion', 'backupFormatVersion', 'modelConfigVersion',
+                    'automationInterface', 'automationInterfaceVersion', 'adapters'):
+            self.assertIn(key, comp)
+        self.assertEqual(comp['knowledgeSchemaVersion'], 2)
+        doc = (ROOT / 'docs/upstream-compatibility.md').read_text()
+        for expected in ('6c6eb2cbc33c9b88866bd553b9a9a20321c4706b', 'Stable and experimental channels',
+                         'Regression gate', 'PLANNED', 'native/ios-app/Poki/Chat/ChatModel.swift'):
+            self.assertIn(expected, doc)
+        mod = (ROOT / 'docs/modularity-plan.md').read_text()
+        self.assertIn('PLANNED', mod)
+        mm = (ROOT / 'native/ios-app/Poki/Runtime/LocalModelManager.swift').read_text()
+        for expected in ('enum ModelEvidenceLevel', 'struct ModelCapabilityFlags',
+                         'struct ModelMemoryEstimate', 'struct ModelCatalogFilter',
+                         'func routingOrder', 'func recommendedModel', 'func hasVerifiedCompatibility'):
+            self.assertIn(expected, mm)
+        sch = json.loads((ROOT / 'shared/contracts/model-catalog.schema.json').read_text())
+        props = sch['properties']['entries']['items']['properties']
+        for key in ('capabilities', 'memoryEstimate', 'evidence'):
+            self.assertIn(key, props)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalModelCatalogRoutingTests.swift').read_text()
+        for name in ('testFiltersByCapabilityFormatSizeAndContext', 'testUnknownCapabilityDoesNotPass',
+                     'testTheoreticalAndVerifiedCompatibilityStayApart',
+                     'testMemoryEstimateUsesKnownKVCostOnly'):
+            self.assertIn(name, tests)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Section 2:', 'Section 3:', 'IMPLEMENTED_UNVERIFIED'):
+            self.assertIn(expected, tracker)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

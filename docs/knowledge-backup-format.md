@@ -6,7 +6,7 @@ Status: `IMPLEMENTED_UNVERIFIED` (Swift source only; no iPhone build yet).
 
 `LocalMemoryStore` is the one memory system. It grew from schema version 1 to 2:
 
-- 18 kinds, kept apart by `MemoryKind.rawValue` (the old 8 plus 10 new knowledge kinds):
+- 18 kinds, kept apart by `LocalMemoryKind.rawValue` (the old 8 plus 10 new knowledge kinds):
   `general_user_memory`, `app_knowledge`, `skill`, `navigation_knowledge`, `visual_knowledge`,
   `task_history`, `good_strategy`, `failed_strategy`, `correction`, `recorded_macro`,
   `model_performance`, `model_config`, `user_preference`, `experimental_knowledge`,

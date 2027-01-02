@@ -6,40 +6,40 @@ final class LocalModelCatalogRoutingTests: XCTestCase {
                        roles: [String] = ["chat"], compatibility: ModelCompatibilityLabel = .likely,
                        measured: Bool = false, evidence: ModelEvidenceLevel? = nil,
                        capabilities: ModelCapabilityFlags? = nil,
-                       memory: ModelMemoryEstimate? = nil) -> ModelCatalogEntry {
-        ModelCatalogEntry(
+                       memory: ModelMemoryEstimate? = nil) -> LocalModelCatalogEntry {
+        LocalModelCatalogEntry(
             schemaVersion: 1, id: id, family: "Test", revision: "rev-1", format: format,
             quantization: "4bit", parameters: "1B", license: "Apache-2.0", source: "fixture",
             sizeBytes: size, contextLimit: context, roles: roles, compatibility: compatibility,
             measured: measured,
-            files: [ModelCatalogFile(name: "model.safetensors", sizeBytes: size, sha256: nil)],
+            files: [LocalModelCatalogFile(name: "model.safetensors", sizeBytes: size, sha256: nil)],
             capabilities: capabilities, memoryEstimate: memory, evidence: evidence)
     }
 
     func testFiltersByCapabilityFormatSizeAndContext() {
-        let catalog = ModelCatalog(schemaVersion: 1, version: "test", generatedAt: "2027-01-02", entries: [
+        let catalog = LocalModelCatalogRecord(schemaVersion: 1, version: "test", generatedAt: "2027-01-02", entries: [
             entry(id: "tool", capabilities: ModelCapabilityFlags(chat: true, toolCalling: true)),
             entry(id: "chat-only", capabilities: ModelCapabilityFlags(chat: true)),
             entry(id: "big", format: "gguf", size: 500),
         ])
-        var filter = ModelCatalogFilter()
+        var filter = LocalModelCatalogFilter()
         filter.capability = .toolCalling
         XCTAssertEqual(catalog.filtered(by: filter).map(\\.id), ["tool"])
-        filter = ModelCatalogFilter()
+        filter = LocalModelCatalogFilter()
         filter.format = "gguf"
         XCTAssertEqual(catalog.filtered(by: filter).map(\\.id), ["big"])
-        filter = ModelCatalogFilter()
+        filter = LocalModelCatalogFilter()
         filter.maxSizeBytes = 100
         XCTAssertEqual(Set(catalog.filtered(by: filter).map(\\.id)), ["tool", "chat-only"])
-        filter = ModelCatalogFilter()
+        filter = LocalModelCatalogFilter()
         filter.minContextLimit = 5_000
         XCTAssertTrue(catalog.filtered(by: filter).isEmpty)
     }
 
     func testUnknownCapabilityDoesNotPass() {
-        let catalog = ModelCatalog(schemaVersion: 1, version: "test", generatedAt: "2027-01-02",
+        let catalog = LocalModelCatalogRecord(schemaVersion: 1, version: "test", generatedAt: "2027-01-02",
                                    entries: [entry(id: "unknown")])
-        var filter = ModelCatalogFilter()
+        var filter = LocalModelCatalogFilter()
         filter.capability = .vision
         XCTAssertTrue(catalog.filtered(by: filter).isEmpty)
     }
@@ -48,11 +48,11 @@ final class LocalModelCatalogRoutingTests: XCTestCase {
         let theoretical = entry(id: "theory", compatibility: .likely, measured: false)
         let verified = entry(id: "verified", compatibility: .testedOnDevice, measured: true,
                              evidence: .verifiedOnDevice, capabilities: ModelCapabilityFlags(chat: true))
-        let catalog = ModelCatalog(schemaVersion: 1, version: "test", generatedAt: "2027-01-02",
+        let catalog = LocalModelCatalogRecord(schemaVersion: 1, version: "test", generatedAt: "2027-01-02",
                                    entries: [theoretical, verified])
         XCTAssertEqual(theoretical.resolvedEvidence, .theoretical)
         XCTAssertEqual(verified.resolvedEvidence, .verifiedOnDevice)
-        var filter = ModelCatalogFilter()
+        var filter = LocalModelCatalogFilter()
         filter.evidence = .verifiedOnDevice
         XCTAssertEqual(catalog.filtered(by: filter).map(\\.id), ["verified"])
         // Routing puts real evidence first even when the theoretical model is smaller.
@@ -74,18 +74,18 @@ final class LocalModelCatalogRoutingTests: XCTestCase {
                                         runtimeOverheadBytes: 10, safetyMarginBytes: 5)
         XCTAssertEqual(known.estimatedResidentBytes(contextTokens: 10), 135)
         XCTAssertNil(known.estimatedResidentBytes(contextTokens: 0))
-        let catalog = ModelCatalog(schemaVersion: 1, version: "test", generatedAt: "2027-01-02", entries: [
+        let catalog = LocalModelCatalogRecord(schemaVersion: 1, version: "test", generatedAt: "2027-01-02", entries: [
             entry(id: "fits", size: 100, memory: ModelMemoryEstimate(weightsBytes: 100, kvCacheBytesPerToken: 1)),
             entry(id: "unknown", size: 100),
         ])
-        var filter = ModelCatalogFilter()
+        var filter = LocalModelCatalogFilter()
         filter.maxEstimatedResidentBytes = 1_000
         filter.contextTokens = 100
         XCTAssertEqual(catalog.filtered(by: filter).map(\\.id), ["fits"])
     }
 
     func testBuiltInCatalogStaysTheoreticalUntilMeasured() {
-        let catalog = ModelCatalog.current
+        let catalog = LocalModelCatalogRecord.current
         XCTAssertEqual(catalog.validate(), [])
         for item in catalog.entries {
             XCTAssertEqual(item.resolvedEvidence, .theoretical)
@@ -98,7 +98,7 @@ final class LocalModelCatalogRoutingTests: XCTestCase {
 
 /// Test-only source that fails if anything tries to download during a catalog check.
 private final class NeverModelSource: ModelDownloadSource {
-    func fetch(entry: ModelCatalogEntry, file: ModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk {
+    func fetch(entry: LocalModelCatalogEntry, file: LocalModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk {
         ModelDownloadChunk(bytes: Data(), totalSize: nil, supportsRange: false, complete: false)
     }
 }

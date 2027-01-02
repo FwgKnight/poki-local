@@ -57,7 +57,7 @@ final class LocalKnowledgeTests: XCTestCase {
 
     func testFifteenKnowledgeKindsStayApartAndSearchableByTextAndFilter() throws {
         let (store, persistence) = makeStore(clock: { self.base })
-        let kinds: [MemoryKind] = [.generalUserMemory, .appKnowledge, .skill, .navigationKnowledge,
+        let kinds: [LocalMemoryKind] = [.generalUserMemory, .appKnowledge, .skill, .navigationKnowledge,
                                    .visualKnowledge, .taskHistory, .goodStrategy, .failedStrategy,
                                    .correction, .recordedMacro, .modelPerformance, .modelConfig,
                                    .userPreference, .experimentalKnowledge, .trainingDataset]

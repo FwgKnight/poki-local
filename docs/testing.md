@@ -251,3 +251,17 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - Linux source check: `python3 scripts/check-local-inference-source.py`.
 - Existing math, routing, knowledge and latency Swift tests were not changed; their source
   markers still pass the structural check. They still need Xcode to run.
+
+## Turn 17 checks
+
+- Collision rule: `python3 scripts/check-local-inference-source.py` includes
+  `test_no_custom_swift_type_collides_with_upstream_type`. It lists explicit upstream owners
+  (`ModelCatalog`, `MemoryKind`, `MemorySource`, `MemoryItem`, `ModelProvider`,
+  `ChatModelChoice`, `TaskRecord`, `ChatModel`, `VoiceDirect`, `BacktapeModel`, `ModelKeys`,
+  `PokiStorage`) and rejects custom declarations of generic names (`Diagnostics`,
+  `LocalContext`, `ModelInfo`, `ContextProfile`, `Permission`). It also fails on any duplicate
+  non-private top-level Swift type name across files in the app target.
+- Experimental build workflow: `.github/workflows/poki-experimental.yml`, manual dispatch only.
+  It runs dependency prep, pinned toolchain, project generation, compile, package and upload of
+  `Poki-experimental-<shortsha>.ipa`. It has no test steps. A queued or failed run is not proof.
+- Swift tests remain uncompiled until a macOS runner finishes.

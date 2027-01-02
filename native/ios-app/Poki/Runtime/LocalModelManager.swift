@@ -84,7 +84,7 @@ struct ModelMemoryEstimate: Codable, Equatable, Sendable {
     }
 }
 
-struct ModelCatalogFile: Codable, Equatable, Sendable {
+struct LocalModelCatalogFile: Codable, Equatable, Sendable {
     let name: String
     let sizeBytes: Int64
     /// SHA-256 hex when the catalog has a trusted hash. nil means size check only.
@@ -103,7 +103,7 @@ struct ModelCatalogFile: Codable, Equatable, Sendable {
     }
 }
 
-struct ModelCatalogEntry: Codable, Equatable, Sendable {
+struct LocalModelCatalogEntry: Codable, Equatable, Sendable {
     let schemaVersion: Int
     let id: String
     let family: String
@@ -118,7 +118,7 @@ struct ModelCatalogEntry: Codable, Equatable, Sendable {
     let roles: [String]
     let compatibility: ModelCompatibilityLabel
     let measured: Bool
-    let files: [ModelCatalogFile]
+    let files: [LocalModelCatalogFile]
     var capabilities: ModelCapabilityFlags? = nil
     var memoryEstimate: ModelMemoryEstimate? = nil
     var evidence: ModelEvidenceLevel? = nil
@@ -160,13 +160,13 @@ struct ModelCatalogEntry: Codable, Equatable, Sendable {
     }
 }
 
-struct ModelCatalog: Codable, Equatable, Sendable {
+struct LocalModelCatalogRecord: Codable, Equatable, Sendable {
     let schemaVersion: Int
     let version: String
     let generatedAt: String
-    let entries: [ModelCatalogEntry]
+    let entries: [LocalModelCatalogEntry]
 
-    func entry(id: String) -> ModelCatalogEntry? { entries.first { $0.id == id } }
+    func entry(id: String) -> LocalModelCatalogEntry? { entries.first { $0.id == id } }
 
     func validate() -> [String] {
         var errors: [String] = []
@@ -182,33 +182,33 @@ struct ModelCatalog: Codable, Equatable, Sendable {
 
     /// Built-in catalog. Sizes are the documented approximate weight sizes; hashes are not
     /// invented here, so those entries use size checks until a trusted hash is added.
-    static let current = ModelCatalog(
+    static let current = LocalModelCatalogRecord(
         schemaVersion: 1,
         version: "2027-01-02.1",
         generatedAt: "2027-01-02",
         entries: [
-            ModelCatalogEntry(
+            LocalModelCatalogEntry(
                 schemaVersion: 1, id: "qwen3-1.7b", family: "Qwen 3",
                 revision: "3b1b1768f8f8cf8351c712464f906e86c2b8269e",
                 format: "mlx", quantization: "4bit", parameters: "1.7B", license: "Apache-2.0",
                 source: "mlx-community/Qwen3-1.7B-4bit", sizeBytes: 968_000_000, contextLimit: 4_096,
                 roles: ["chat", "decisions"], compatibility: .likely, measured: false,
                 files: [
-                    ModelCatalogFile(name: "config.json", sizeBytes: 0, sha256: nil),
-                    ModelCatalogFile(name: "model.safetensors", sizeBytes: 968_000_000, sha256: nil)
+                    LocalModelCatalogFile(name: "config.json", sizeBytes: 0, sha256: nil),
+                    LocalModelCatalogFile(name: "model.safetensors", sizeBytes: 968_000_000, sha256: nil)
                 ],
                 capabilities: ModelCapabilityFlags(chat: true),
                 memoryEstimate: ModelMemoryEstimate(weightsBytes: 968_000_000),
                 evidence: .theoretical),
-            ModelCatalogEntry(
+            LocalModelCatalogEntry(
                 schemaVersion: 1, id: "qwen35-2b", family: "Qwen 3.5",
                 revision: "674aaa7240b91e8012fcad5d791b7dfe5ba90207",
                 format: "mlx", quantization: "4bit", parameters: "2B", license: "Apache-2.0",
                 source: "mlx-community/Qwen3.5-2B-4bit", sizeBytes: 1_720_000_000, contextLimit: 4_096,
                 roles: ["chat", "decisions"], compatibility: .likely, measured: false,
                 files: [
-                    ModelCatalogFile(name: "config.json", sizeBytes: 0, sha256: nil),
-                    ModelCatalogFile(name: "model.safetensors", sizeBytes: 1_720_000_000, sha256: nil)
+                    LocalModelCatalogFile(name: "config.json", sizeBytes: 0, sha256: nil),
+                    LocalModelCatalogFile(name: "model.safetensors", sizeBytes: 1_720_000_000, sha256: nil)
                 ],
                 capabilities: ModelCapabilityFlags(chat: true),
                 memoryEstimate: ModelMemoryEstimate(weightsBytes: 1_720_000_000),
@@ -226,7 +226,7 @@ enum LocalModelNames {
 
 // MARK: Catalog filters and deterministic routing (source only, no default behaviour change)
 
-struct ModelCatalogFilter: Equatable, Sendable {
+struct LocalModelCatalogFilter: Equatable, Sendable {
     var format: String? = nil
     var quantization: String? = nil
     var role: String? = nil
@@ -243,7 +243,7 @@ struct ModelCatalogFilter: Equatable, Sendable {
 
     init() {}
 
-    func matches(_ entry: ModelCatalogEntry) -> Bool {
+    func matches(_ entry: LocalModelCatalogEntry) -> Bool {
         if let format, entry.format != format { return false }
         if let quantization, entry.quantization != quantization { return false }
         if let role, !entry.roles.contains(role) { return false }
@@ -263,7 +263,7 @@ struct ModelCatalogFilter: Equatable, Sendable {
     }
 }
 
-extension ModelCatalogEntry {
+extension LocalModelCatalogEntry {
     fileprivate var evidenceRank: Int {
         switch resolvedEvidence {
         case .verifiedOnDevice: return 3
@@ -284,15 +284,15 @@ extension ModelCatalogEntry {
     }
 }
 
-extension ModelCatalog {
-    func filtered(by filter: ModelCatalogFilter) -> [ModelCatalogEntry] {
+extension LocalModelCatalogRecord {
+    func filtered(by filter: LocalModelCatalogFilter) -> [LocalModelCatalogEntry] {
         entries.filter { filter.matches($0) }
     }
 
     /// Deterministic order: verified evidence first, then compatibility label, then smaller size, then id.
     /// No remote fallback is offered. A model is only "verified" when its record has measured evidence.
-    func routingOrder(for role: String, filter: ModelCatalogFilter = ModelCatalogFilter(),
-                      contextTokens: Int = 2_048) -> [ModelCatalogEntry] {
+    func routingOrder(for role: String, filter: LocalModelCatalogFilter = LocalModelCatalogFilter(),
+                      contextTokens: Int = 2_048) -> [LocalModelCatalogEntry] {
         var active = filter
         active.role = role
         active.contextTokens = contextTokens
@@ -375,7 +375,7 @@ struct ModelDownloadChunk: Equatable {
 /// One HTTP range request against the model source. Production adapters use the system HTTP
 /// client; tests use a fake source that can fail, pause and ignore range requests.
 protocol ModelDownloadSource: AnyObject {
-    func fetch(entry: ModelCatalogEntry, file: ModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk
+    func fetch(entry: LocalModelCatalogEntry, file: LocalModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk
 }
 
 // MARK: Installed model manifest
@@ -443,7 +443,7 @@ enum LocalModelManagerError: Error, Equatable {
 /// rule is unit-testable without a device or network. A model is never listed as installed until
 /// all files verify and the completion marker exists.
 final class LocalModelManager {
-    let catalog: ModelCatalog
+    let catalog: LocalModelCatalogRecord
     let root: String
     let fs: ModelFileSystem
     let source: ModelDownloadSource
@@ -454,7 +454,7 @@ final class LocalModelManager {
     static let markerFileName = "complete.marker"
     static let manifestFileName = "manifest.json"
 
-    init(catalog: ModelCatalog, root: String, fs: ModelFileSystem, source: ModelDownloadSource,
+    init(catalog: LocalModelCatalogRecord, root: String, fs: ModelFileSystem, source: ModelDownloadSource,
          now: @escaping () -> Date = { Date() }) {
         self.catalog = catalog
         self.root = root
@@ -813,12 +813,12 @@ final class LocalModelManager {
 
     // MARK: Catalog views and routing (additive; existing download path unchanged)
 
-    func catalogEntries(matching filter: ModelCatalogFilter = ModelCatalogFilter()) -> [ModelCatalogEntry] {
+    func catalogEntries(matching filter: LocalModelCatalogFilter = LocalModelCatalogFilter()) -> [LocalModelCatalogEntry] {
         catalog.filtered(by: filter)
     }
 
-    func recommendedModel(for role: String, filter: ModelCatalogFilter = ModelCatalogFilter(),
-                          contextTokens: Int = 2_048) -> ModelCatalogEntry? {
+    func recommendedModel(for role: String, filter: LocalModelCatalogFilter = LocalModelCatalogFilter(),
+                          contextTokens: Int = 2_048) -> LocalModelCatalogEntry? {
         catalog.routingOrder(for: role, filter: filter, contextTokens: contextTokens).first
     }
 

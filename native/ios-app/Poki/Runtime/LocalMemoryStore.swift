@@ -3,7 +3,7 @@ import Foundation
 // MARK: Persistent memory (Phase 15)
 
 /// The eight memory kinds named in the charter.
-enum MemoryKind: String, Codable, CaseIterable, Sendable {
+enum LocalMemoryKind: String, Codable, CaseIterable, Sendable {
     case userPreference = "user_preference"
     case conversationSummary = "conversation_summary"
     case appKnowledge = "app_knowledge"
@@ -27,7 +27,7 @@ enum MemoryKind: String, Codable, CaseIterable, Sendable {
 
 struct MemoryRecord: Codable, Equatable, Sendable {
     let id: UUID
-    var kind: MemoryKind
+    var kind: LocalMemoryKind
     var title: String
     var text: String
     var tags: [String]
@@ -76,7 +76,7 @@ extension MemoryRecord {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
-        kind = try c.decode(MemoryKind.self, forKey: .kind)
+        kind = try c.decode(LocalMemoryKind.self, forKey: .kind)
         title = try c.decode(String.self, forKey: .title)
         text = try c.decode(String.self, forKey: .text)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
@@ -161,14 +161,14 @@ final class InMemoryMemoryPersistence: MemoryPersistence {
 
 struct MemoryQuery: Equatable, Sendable {
     var text: String?
-    var kinds: Set<MemoryKind>?
+    var kinds: Set<LocalMemoryKind>?
     var tag: String?
     var appBundleID: String?
     var profile: String?
     var includeDisabled: Bool
     var limit: Int
 
-    init(text: String? = nil, kinds: Set<MemoryKind>? = nil, tag: String? = nil,
+    init(text: String? = nil, kinds: Set<LocalMemoryKind>? = nil, tag: String? = nil,
          appBundleID: String? = nil, profile: String? = nil, includeDisabled: Bool = false, limit: Int = 10) {
         self.profile = profile
         self.text = text
@@ -219,7 +219,7 @@ final class LocalMemoryStore {
     private(set) var profiles: [KnowledgeProfile] = []
     private(set) var activeProfileID: String = KnowledgeProfile.productionID
     private var migratedFromVersion: Int?
-    private var indexByKind: [MemoryKind: Set<UUID>] = [:]
+    private var indexByKind: [LocalMemoryKind: Set<UUID>] = [:]
     private var indexByTag: [String: Set<UUID>] = [:]
     private var indexByApp: [String: Set<UUID>] = [:]
 
@@ -346,7 +346,7 @@ final class LocalMemoryStore {
     }
 
     @discardableResult
-    func add(kind: MemoryKind, title: String, text: String, tags: [String] = [],
+    func add(kind: LocalMemoryKind, title: String, text: String, tags: [String] = [],
              appBundleID: String? = nil, importance: Double = 1.0,
              profile: String? = nil, platform: String? = "ios") throws -> MemoryRecord {
         ensureBuiltInProfiles()

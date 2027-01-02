@@ -245,3 +245,19 @@ progress, so JOB 1 (build workflow) was skipped again. No compiler errors were a
 - Added tests: `LocalDecisionEngineTests.swift`, `LocalPerceptionTests.swift`,
   `LocalAdaptiveSkillsTests.swift` (not compiled).
 - Updated extension tracker sections 10, 11 and 12. Did not dispatch or cancel macOS runs.
+
+## Turn 17 (2027-01-02)
+
+- First real Swift compiler error fixed: our `ModelCatalog` in `Runtime/LocalModelManager.swift`
+  collided with upstream `enum ModelCatalog` in `Chat/ModelCatalog.swift`. Renamed our types to
+  `LocalModelCatalogRecord`, `LocalModelCatalogEntry`, `LocalModelCatalogFile` and
+  `LocalModelCatalogFilter`; updated runtime, tests and docs. Upstream `Chat/ModelCatalog.swift`
+  was not changed.
+- Collision scan also found our `MemoryKind` colliding with upstream `enum MemoryKind` in
+  `Connect/MemoryLibrary.swift`. Renamed ours to `LocalMemoryKind`; upstream file not changed.
+- Added a structural collision check in `scripts/check-local-inference-source.py` with an
+  explicit upstream owner list and a general duplicate-type scan.
+- Added manual-only `.github/workflows/poki-experimental.yml`: experimental unsigned IPA build
+  with no regression, memory, fork or simulator tests. Artifact name uses Experimental, short
+  commit and build number; IPA is `Poki-experimental-<shortsha>.ipa`.
+- Queued run `53317372911` was left in place. See turn 17 report for dispatched run ids and state.

@@ -28,8 +28,8 @@ Notes:
 
 ## Versioned model catalog (turn 5, source only)
 
-- `local-compatible` catalog record types exist in Swift (`ModelCatalogEntry` /
-  `ModelCatalog`, `Runtime/LocalModelManager.swift`) and Rust (`CatalogEntry` / `Catalog`,
+- `local-compatible` catalog record types exist in Swift (`LocalModelCatalogEntry` /
+  `LocalModelCatalogRecord`, `Runtime/LocalModelManager.swift`) and Rust (`CatalogEntry` / `Catalog`,
   `windows/poki-core/src/catalog.rs`), with a JSON Schema in
   `shared/contracts/model-catalog.schema.json`.
 - Both built-in catalogs pin the same revisions: Qwen 3 1.7B

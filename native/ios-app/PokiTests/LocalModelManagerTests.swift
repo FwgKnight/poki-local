@@ -97,7 +97,7 @@ private final class FakeDownloadSource: ModelDownloadSource {
     /// Simulates a server that stops honoring Range after a failure.
     var disableRangeAfterFailure = false
 
-    func fetch(entry: ModelCatalogEntry, file: ModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk {
+    func fetch(entry: LocalModelCatalogEntry, file: LocalModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk {
         requests.append((file.name, offset))
         guard var plan = plans[file.name] else { throw NSError(domain: "FakeSource", code: 1) }
         if let failAt = plan.failAtOffset, Int(offset) >= failAt {
@@ -133,19 +133,19 @@ final class LocalModelManagerTests: XCTestCase {
     }
 
     private func fixtureCatalog(weightHash: String? = nil, revision: String = "rev-1",
-                                weightsSize: Int64? = nil, failCatalogValidate: Bool = false) -> (ModelCatalog, ModelCatalogEntry) {
+                                weightsSize: Int64? = nil, failCatalogValidate: Bool = false) -> (LocalModelCatalogRecord, LocalModelCatalogEntry) {
         let weights = weightsPart1 + weightsPart2
-        let entry = ModelCatalogEntry(
+        let entry = LocalModelCatalogEntry(
             schemaVersion: 1, id: "qwen3-test", family: "Qwen 3", revision: revision,
             format: "mlx", quantization: "4bit", parameters: "1.7B", license: "Apache-2.0",
             source: "fixture", sizeBytes: Int64(configData.count + weights.count),
             contextLimit: 4_096, roles: ["chat"], compatibility: .likely, measured: false,
             files: [
-                ModelCatalogFile(name: "config.json", sizeBytes: Int64(configData.count), sha256: hash(configData)),
-                ModelCatalogFile(name: "model.safetensors", sizeBytes: Int64(weights.count),
+                LocalModelCatalogFile(name: "config.json", sizeBytes: Int64(configData.count), sha256: hash(configData)),
+                LocalModelCatalogFile(name: "model.safetensors", sizeBytes: Int64(weights.count),
                                  sha256: weightHash ?? (failCatalogValidate ? "bad" : nil))
             ])
-        let catalog = ModelCatalog(schemaVersion: 1, version: "test-1", generatedAt: "2027-01-02", entries: [entry])
+        let catalog = LocalModelCatalogRecord(schemaVersion: 1, version: "test-1", generatedAt: "2027-01-02", entries: [entry])
         return (catalog, entry)
     }
 
@@ -158,25 +158,25 @@ final class LocalModelManagerTests: XCTestCase {
     }
 
     func testCatalogValidationAndPinnedRevisions() {
-        XCTAssertEqual(ModelCatalog.current.validate(), [])
-        XCTAssertEqual(ModelCatalog.current.entries.map(\.id), ["qwen3-1.7b", "qwen35-2b"])
-        XCTAssertEqual(ModelCatalog.current.entry(id: "qwen3-1.7b")?.revision, "3b1b1768f8f8cf8351c712464f906e86c2b8269e")
-        XCTAssertEqual(ModelCatalog.current.entry(id: "qwen35-2b")?.revision, "674aaa7240b91e8012fcad5d791b7dfe5ba90207")
-        XCTAssertEqual(ModelCatalog.current.version, "2027-01-02.1")
+        XCTAssertEqual(LocalModelCatalogRecord.current.validate(), [])
+        XCTAssertEqual(LocalModelCatalogRecord.current.entries.map(\.id), ["qwen3-1.7b", "qwen35-2b"])
+        XCTAssertEqual(LocalModelCatalogRecord.current.entry(id: "qwen3-1.7b")?.revision, "3b1b1768f8f8cf8351c712464f906e86c2b8269e")
+        XCTAssertEqual(LocalModelCatalogRecord.current.entry(id: "qwen35-2b")?.revision, "674aaa7240b91e8012fcad5d791b7dfe5ba90207")
+        XCTAssertEqual(LocalModelCatalogRecord.current.version, "2027-01-02.1")
         // No entry claims runtime evidence.
-        for entry in ModelCatalog.current.entries {
+        for entry in LocalModelCatalogRecord.current.entries {
             XCTAssertNotEqual(entry.compatibility, .testedOnDevice)
             XCTAssertFalse(entry.measured)
             for file in entry.files { XCTAssertNil(file.sha256, "No invented hashes in the built-in catalog") }
         }
         var bad = fixtureCatalog().0
         let entry = bad.entries[0]
-        let broken = ModelCatalogEntry(
+        let broken = LocalModelCatalogEntry(
             schemaVersion: 1, id: entry.id, family: entry.family, revision: entry.revision,
             format: "bin", quantization: "4bit", parameters: nil, license: nil, source: nil,
             sizeBytes: 999, contextLimit: 0, roles: [], compatibility: .testedOnDevice, measured: false,
-            files: [ModelCatalogFile(name: "../x", sizeBytes: 1, sha256: "zz")])
-        bad = ModelCatalog(schemaVersion: 2, version: "", generatedAt: "", entries: [broken])
+            files: [LocalModelCatalogFile(name: "../x", sizeBytes: 1, sha256: "zz")])
+        bad = LocalModelCatalogRecord(schemaVersion: 2, version: "", generatedAt: "", entries: [broken])
         let errors = bad.validate()
         XCTAssertTrue(errors.contains { $0.contains("schemaVersion") })
         XCTAssertTrue(errors.contains { $0.contains("format") })
@@ -320,13 +320,13 @@ final class LocalModelManagerTests: XCTestCase {
 
     func testQueueProcessesInFIFOOrder() throws {
         let catalog = fixtureCatalog().0
-        let second = ModelCatalogEntry(
+        let second = LocalModelCatalogEntry(
             schemaVersion: 1, id: "qwen35-test", family: "Qwen 3.5", revision: "rev-2",
             format: "mlx", quantization: "4bit", parameters: "2B", license: "Apache-2.0",
             source: "fixture", sizeBytes: catalog.entries[0].sizeBytes, contextLimit: 4_096,
             roles: ["chat", "decisions"], compatibility: .likely, measured: false,
             files: catalog.entries[0].files)
-        let both = ModelCatalog(schemaVersion: 1, version: "test-2", generatedAt: "2027-01-02",
+        let both = LocalModelCatalogRecord(schemaVersion: 1, version: "test-2", generatedAt: "2027-01-02",
                                 entries: catalog.entries + [second])
         let source = makeSource()
         let fs = FakeModelFileSystem()

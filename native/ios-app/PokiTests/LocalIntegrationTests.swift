@@ -204,7 +204,7 @@ final class LocalIntegrationTests: XCTestCase {
 }
 
 private final class EmptySource: ModelDownloadSource {
-    func fetch(entry: ModelCatalogEntry, file: ModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk {
+    func fetch(entry: LocalModelCatalogEntry, file: LocalModelCatalogFile, offset: Int64) throws -> ModelDownloadChunk {
         throw NSError(domain: "test", code: 1)
     }
 }

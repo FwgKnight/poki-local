@@ -10,11 +10,11 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 
 | Item | Status | Notes |
 |---|---|---|
-| Catalog record from Hugging Face source with pinned repository and revision | PARTIAL_UNVERIFIED | Existing `ModelCatalogEntry` with source and pinned revision; no live Hugging Face fetch added |
+| Catalog record from Hugging Face source with pinned repository and revision | PARTIAL_UNVERIFIED | Existing `LocalModelCatalogEntry` with source and pinned revision; no live Hugging Face fetch added |
 | License, size, context and file list fields | IMPLEMENTED_UNVERIFIED | Existing fields plus validation |
 | Capability fields (chat, tool calling, vision, math, structured output) | IMPLEMENTED_UNVERIFIED | `ModelCapabilityFlags`; nil means unknown and fails a required filter |
 | Memory estimate fields (weights, KV per token, overhead, safety margin) | IMPLEMENTED_UNVERIFIED | `ModelMemoryEstimate`; returns nil when KV is unknown, never guesses |
-| Filters by format, quantization, size, context, capability, compatibility, role, memory | IMPLEMENTED_UNVERIFIED | `ModelCatalogFilter` and `ModelCatalog.filtered(by:)` |
+| Filters by format, quantization, size, context, capability, compatibility, role, memory | IMPLEMENTED_UNVERIFIED | `LocalModelCatalogFilter` and `LocalModelCatalogRecord.filtered(by:)` |
 | Theoretical vs verified compatibility kept apart | IMPLEMENTED_UNVERIFIED | `ModelEvidenceLevel`; `tested_on_device` and `verified_on_device` require measured evidence |
 | Catalog schema updated | IMPLEMENTED_UNVERIFIED | `shared/contracts/model-catalog.schema.json` optional fields |
 | New tests | IMPLEMENTED_UNVERIFIED | `LocalModelCatalogRoutingTests.swift` (not compiled) |
@@ -24,7 +24,7 @@ Status words are defined at the top. Work is wired into the existing `LocalModel
 
 | Item | Status | Notes |
 |---|---|---|
-| Deterministic route by role from catalog | IMPLEMENTED_UNVERIFIED | `ModelCatalog.routingOrder(for:filter:contextTokens:)` |
+| Deterministic route by role from catalog | IMPLEMENTED_UNVERIFIED | `LocalModelCatalogRecord.routingOrder(for:filter:contextTokens:)` |
 | Order verified evidence first, then compatibility, then smaller size, then id | IMPLEMENTED_UNVERIFIED | Pure sort rule |
 | Required capability filter | IMPLEMENTED_UNVERIFIED | Unknown capability is treated as not supported |
 | Memory limit filter uses known estimate only | IMPLEMENTED_UNVERIFIED | Unknown KV does not pass a memory cap |

@@ -281,7 +281,7 @@ class LocalSourceChecks(unittest.TestCase):
 
     def test_model_manager_catalog_download_and_import_rules(self):
         manager = (APP / 'Runtime/LocalModelManager.swift').read_text()
-        for expected in ('enum ModelCompatibilityLabel', 'struct ModelCatalogEntry', 'struct ModelCatalog',
+        for expected in ('enum ModelCompatibilityLabel', 'struct LocalModelCatalogEntry', 'struct LocalModelCatalogRecord',
                          'protocol ModelFileSystem', 'protocol ModelDownloadSource',
                          'struct InstalledModelManifest', 'final class LocalModelManager',
                          'func enqueue(modelID: String, revision: String? = nil)',
@@ -385,7 +385,7 @@ class LocalSourceChecks(unittest.TestCase):
 
     def test_memory_store_kinds_search_selection_export_import(self):
         memory = (APP / 'Runtime/LocalMemoryStore.swift').read_text()
-        for expected in ('enum MemoryKind', 'case userPreference = "user_preference"',
+        for expected in ('enum LocalMemoryKind', 'case userPreference = "user_preference"',
                          'case conversationSummary = "conversation_summary"', 'case appKnowledge = "app_knowledge"',
                          'case taskHistory = "task_history"', 'case skill', 'case modelPerformance = "model_performance"',
                          'case diagnosticHistory = "diagnostic_history"', 'case userNote = "user_note"',
@@ -1034,7 +1034,7 @@ class LocalSourceChecks(unittest.TestCase):
                          'archiveChecksum', 'fileExporter', 'retention'):
             self.assertIn(expected, fmt)
         old_tests = (ROOT / 'native/ios-app/PokiTests/LocalMemoryStoreTests.swift').read_text()
-        self.assertIn('MemoryKind.allCases.count, 18', old_tests)
+        self.assertIn('LocalMemoryKind.allCases.count, 18', old_tests)
         status = (ROOT / 'docs/development-status.md').read_text()
         self.assertIn('Turn 14, batch 1', status)
         testing = (ROOT / 'docs/testing.md').read_text()
@@ -1066,7 +1066,7 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('PLANNED', mod)
         mm = (ROOT / 'native/ios-app/Poki/Runtime/LocalModelManager.swift').read_text()
         for expected in ('enum ModelEvidenceLevel', 'struct ModelCapabilityFlags',
-                         'struct ModelMemoryEstimate', 'struct ModelCatalogFilter',
+                         'struct ModelMemoryEstimate', 'struct LocalModelCatalogFilter',
                          'func routingOrder', 'func recommendedModel', 'func hasVerifiedCompatibility'):
             self.assertIn(expected, mm)
         sch = json.loads((ROOT / 'shared/contracts/model-catalog.schema.json').read_text())
@@ -1126,6 +1126,71 @@ class LocalSourceChecks(unittest.TestCase):
         tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
         for expected in ('Section 10:', 'Section 11:', 'Section 12:', 'IMPLEMENTED_UNVERIFIED'):
             self.assertIn(expected, tracker)
+
+    def test_no_custom_swift_type_collides_with_upstream_type(self):
+        import re
+        # Names checked explicitly against an upstream owner file.
+        # ModelCatalog and MemoryKind were real collisions fixed in turn 17.
+        upstream_owners = {
+            'ModelCatalog': 'native/ios-app/Poki/Chat/ModelCatalog.swift',
+            'MemoryKind': 'native/ios-app/Poki/Connect/MemoryLibrary.swift',
+            'MemorySource': 'native/ios-app/Poki/Connect/MemoryLibrary.swift',
+            'MemoryItem': 'native/ios-app/Poki/Connect/MemoryLibrary.swift',
+            'ModelProvider': 'native/ios-app/Poki/Chat/ModelKeys.swift',
+            'ChatModelChoice': 'native/ios-app/Poki/Chat/ModelKeys.swift',
+            'TaskRecord': 'native/ios-app/Poki/Chat/ChatModel.swift',
+            'ChatModel': 'native/ios-app/Poki/Chat/ChatModel.swift',
+            'VoiceDirect': 'native/ios-app/Poki/Voice/VoiceDirect.swift',
+            'BacktapeModel': 'native/ios-app/Poki/History/BacktapeModel.swift',
+            'ModelKeys': 'native/ios-app/Poki/Chat/ModelKeys.swift',
+            'PokiStorage': 'native/ios-app/Poki/Connect/RelayIdentity.swift',
+        }
+        # Generic names that must not be declared by fork code at all.
+        forbidden_custom_names = ['Diagnostics', 'LocalContext', 'ModelInfo', 'ContextProfile', 'Permission']
+        decl = re.compile(r'^(?:(?:public|private|fileprivate|internal|final|indirect|open)\s+)*(struct|enum|class|protocol|actor|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)', re.M)
+        defs = {}
+        for root in ('native/ios-app/Poki', 'native/ios-app/PokiTests'):
+            for path in sorted((ROOT / root).rglob('*.swift')):
+                rel = str(path.relative_to(ROOT))
+                for match in decl.finditer(path.read_text(errors='replace')):
+                    name = match.group(2)
+                    is_private = 'private' in match.group(0) or 'fileprivate' in match.group(0)
+                    defs.setdefault(name, []).append((rel, is_private))
+        # Explicit owner check: an upstream name may only be declared in its owner file
+        # (plus file-private helpers in other files, which Swift keeps file-scoped).
+        for name, owner in upstream_owners.items():
+            entries = defs.get(name, [])
+            self.assertIn(owner, [p for p, _ in entries], f'{name} must stay defined in {owner}')
+            others = [p for p, priv in entries if p != owner and not priv]
+            self.assertEqual(others, [], f'custom type {name} collides with upstream {owner}: {others}')
+        for name in forbidden_custom_names:
+            self.assertNotIn(name, defs, f'generic type name {name} should not be declared')
+        # General scan: no non-private top-level type name in the app target may repeat across files.
+        duplicates = {}
+        for name, entries in defs.items():
+            app_paths = sorted({p for p, priv in entries if p.startswith('native/ios-app/Poki/') and not priv})
+            if len(app_paths) > 1:
+                duplicates[name] = app_paths
+        self.assertEqual(duplicates, {}, f'duplicate Swift type names in app target: {duplicates}')
+        # Our renamed local names must be unique and present.
+        for name in ('LocalModelCatalogRecord', 'LocalModelCatalogEntry', 'LocalModelCatalogFile',
+                     'LocalModelCatalogFilter', 'LocalMemoryKind'):
+            app_paths = sorted({p for p, priv in defs.get(name, []) if p.startswith('native/ios-app/Poki/') and not priv})
+            self.assertEqual(len(app_paths), 1, f'{name} should be declared once, got {app_paths}')
+        upstream_swift = (ROOT / 'native/ios-app/Poki/Chat/ModelCatalog.swift').read_text()
+        self.assertIn('enum ModelCatalog', upstream_swift)
+        self.assertNotIn('LocalModelCatalogRecord', upstream_swift)
+        manager = (ROOT / 'native/ios-app/Poki/Runtime/LocalModelManager.swift').read_text()
+        self.assertIn('struct LocalModelCatalogRecord', manager)
+        self.assertNotIn('struct ModelCatalog:', manager)
+        wf = (ROOT / '.github/workflows/poki-experimental.yml').read_text()
+        for expected in ('workflow_dispatch:', 'Poki-experimental-', 'upload-artifact',
+                         'build-ipa', 'Experimental', 'unsigned'):
+            self.assertIn(expected, wf)
+        self.assertNotIn('poki-local-approved.yml', wf)
+        self.assertNotIn('xcodebuild test', wf)
+        self.assertNotIn('LocalMemoryStoreTests', wf)
+        self.assertNotIn('actions/cache/save', wf)
 
 
 if __name__ == '__main__':

@@ -12,13 +12,13 @@ final class LocalMemoryStoreTests: XCTestCase {
     func testAllEightKindsPersistAndReload() throws {
         let persistence = InMemoryMemoryPersistence()
         let store = makeStore(persistence: persistence, clock: { self.base })
-        XCTAssertEqual(MemoryKind.allCases.count, 18)
-        let expected: [MemoryKind] = [.userPreference, .conversationSummary, .appKnowledge, .taskHistory,
+        XCTAssertEqual(LocalMemoryKind.allCases.count, 18)
+        let expected: [LocalMemoryKind] = [.userPreference, .conversationSummary, .appKnowledge, .taskHistory,
                                       .skill, .modelPerformance, .diagnosticHistory, .userNote,
                                       .generalUserMemory, .navigationKnowledge, .visualKnowledge,
                                       .goodStrategy, .failedStrategy, .correction, .recordedMacro,
                                       .modelConfig, .experimentalKnowledge, .trainingDataset]
-        XCTAssertEqual(Set(MemoryKind.allCases), Set(expected))
+        XCTAssertEqual(Set(LocalMemoryKind.allCases), Set(expected))
         for kind in expected {
             let record = try store.add(kind: kind, title: "\(kind.rawValue) title", text: "text for \(kind.rawValue)",
                                        tags: ["T1"], appBundleID: "com.example.app", importance: 1.0)

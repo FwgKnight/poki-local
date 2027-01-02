@@ -8,9 +8,9 @@ tidiness. A move that needs Xcode or iPhone proof stays `PLANNED` until that pro
 | Area | Module or files | Interface | Status |
 |---|---|---|---|
 | Inference | `Chat/LocalMLXChatTransport.swift`, `History/BacktapeModel.swift`, `Runtime/LocalInferenceLifecycle.swift` | Existing OpenAI-completions parser and PiLoop; one resident generator | IMPLEMENTED_UNVERIFIED |
-| Model manager | `Runtime/LocalModelManager.swift` | `ModelFileSystem`, `ModelDownloadSource`, `ModelCatalog`, `ModelCatalogFilter`, `routingOrder` | IMPLEMENTED_UNVERIFIED |
+| Model manager | `Runtime/LocalModelManager.swift` | `ModelFileSystem`, `ModelDownloadSource`, `LocalModelCatalogRecord`, `LocalModelCatalogFilter`, `routingOrder` | IMPLEMENTED_UNVERIFIED |
 | Backends | `LocalMLXChatTransport` now; GGUF/llama.cpp adapter | `LocalInferenceBackend` seam is documented in `docs/windows-llama-cpp-linking-plan.md`; no second backend added | PARTIAL_UNVERIFIED |
-| Routing | `Chat/LocalInferencePolicy.swift`, `Chat/LocalMathRouter.swift`, `ModelCatalog.routingOrder` | Pure functions and filters; no cloud fallback | IMPLEMENTED_UNVERIFIED |
+| Routing | `Chat/LocalInferencePolicy.swift`, `Chat/LocalMathRouter.swift`, `LocalModelCatalogRecord.routingOrder` | Pure functions and filters; no cloud fallback | IMPLEMENTED_UNVERIFIED |
 | Context | `Runtime/LocalContextCapacity.swift`, `Chat/LocalContextProfile.swift`, `Chat/LocalAgentPrompt.swift` | Prompt budget and context profile types | IMPLEMENTED_UNVERIFIED |
 | Knowledge | `Runtime/LocalMemoryStore.swift`, `Runtime/LocalKnowledgeArchive.swift`, `Runtime/LocalKnowledgeBackup.swift` | One store with profiles, archive and backup manager | IMPLEMENTED_UNVERIFIED |
 | Skills and macros | `Settings/AppRoutineLibrary.swift`, `Runtime/LocalTaskManager.swift` | Existing task and approval gate; imported skills unapproved | IMPLEMENTED_UNVERIFIED |
@@ -33,3 +33,11 @@ tidiness. A move that needs Xcode or iPhone proof stays `PLANNED` until that pro
 
 No working file was moved in turn 15. New catalog filter and routing types stay in
 `LocalModelManager.swift` so the existing model manager wiring is used, not a second one.
+
+## Type-name collision rule
+
+Fork code must use unique local names for top-level types. Upstream owns `ModelCatalog` and
+`MemoryKind`; our names are `LocalModelCatalogRecord` (with `LocalModelCatalogEntry`,
+`LocalModelCatalogFile`, `LocalModelCatalogFilter`) and `LocalMemoryKind`. The structural check
+`test_no_custom_swift_type_collides_with_upstream_type` in
+`scripts/check-local-inference-source.py` fails on a collision or a duplicate app-target type.

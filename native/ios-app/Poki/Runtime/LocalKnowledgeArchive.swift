@@ -31,7 +31,7 @@ enum KnowledgeArchiveError: Error, Equatable {
 
 enum KnowledgeExportSelection: Equatable, Sendable {
     case all
-    case kind(MemoryKind)
+    case kind(LocalMemoryKind)
     case profile(String)
     case appBundleID(String)
     case macros
@@ -62,7 +62,7 @@ enum KnowledgeImportMode: String, Codable, Sendable {
 
 enum KnowledgeImportSelection: Equatable, Sendable {
     case all
-    case kind(MemoryKind)
+    case kind(LocalMemoryKind)
     case profile(String)
     case appBundleID(String)
     case recordIDs(Set<UUID>)

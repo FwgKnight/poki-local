@@ -55,7 +55,7 @@ enum LocalChatMemory {
     }
 
     @discardableResult
-    static func addRecord(kind: MemoryKind, title: String, text: String, tags: [String] = [],
+    static func addRecord(kind: LocalMemoryKind, title: String, text: String, tags: [String] = [],
                           storage: PokiStorage = .live) throws -> MemoryRecord {
         let store = LocalMemoryStore(persistence: DefaultsMemoryPersistence(defaults: storage.defaults))
         try store.reload()
@@ -183,12 +183,12 @@ enum LocalToolGate {
 // MARK: Model list bridge (real BacktapeModel.choices -> catalog / manager)
 
 enum LocalModelListBridge {
-    static func catalogEntries(from choices: [BacktapeModel.Choice]) -> [ModelCatalogEntry] {
+    static func catalogEntries(from choices: [BacktapeModel.Choice]) -> [LocalModelCatalogEntry] {
         choices.map { choice in
             let files = zip(choice.files, choice.sizes).map { name, size in
-                ModelCatalogFile(name: name, sizeBytes: size, sha256: nil)
+                LocalModelCatalogFile(name: name, sizeBytes: size, sha256: nil)
             }
-            return ModelCatalogEntry(
+            return LocalModelCatalogEntry(
                 schemaVersion: 1, id: choice.id, family: choice.name, revision: choice.revision,
                 format: "mlx", quantization: "4bit", parameters: nil, license: "Apache-2.0",
                 source: choice.repo, sizeBytes: choice.bytes, contextLimit: 4_096,
@@ -196,17 +196,17 @@ enum LocalModelListBridge {
         }
     }
 
-    static func catalog(from choices: [BacktapeModel.Choice]) -> ModelCatalog {
-        ModelCatalog(schemaVersion: 1, version: "backtape-choices", generatedAt: "2026-11-15",
+    static func catalog(from choices: [BacktapeModel.Choice]) -> LocalModelCatalogRecord {
+        LocalModelCatalogRecord(schemaVersion: 1, version: "backtape-choices", generatedAt: "2026-11-15",
                      entries: catalogEntries(from: choices))
     }
 
     /// The catalog built from the real local model list the app shows today.
     @MainActor
-    static func appCatalog() -> ModelCatalog { catalog(from: BacktapeModel.choices) }
+    static func appCatalog() -> LocalModelCatalogRecord { catalog(from: BacktapeModel.choices) }
 
     @MainActor
-    static func catalogEntry(for choice: BacktapeModel.Choice) -> ModelCatalogEntry? {
+    static func catalogEntry(for choice: BacktapeModel.Choice) -> LocalModelCatalogEntry? {
         catalogEntries(from: [choice]).first
     }
 }

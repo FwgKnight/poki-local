@@ -28,7 +28,7 @@ branches. The fork does not force-push.
 | `skillFormatVersion` | `1` | Skill record and grant format; imported skills are unapproved |
 | `backupFormatVersion` | `1` | `poki-knowledge-backup` ZIP manifest and checksum schema |
 | `modelConfigVersion` | `1` | Local model and settings configuration format |
-| `modelCatalogSchemaVersion` | `1` | `ModelCatalog` and `shared/contracts/model-catalog.schema.json` |
+| `modelCatalogSchemaVersion` | `1` | `LocalModelCatalogRecord` and `shared/contracts/model-catalog.schema.json` |
 | `installedModelManifestSchemaVersion` | `1` | Installed model manifest on disk |
 | `automationInterfaceVersion` | `1` | `poki-mcp` automation interface; existing permission gate still applies |
 | `adapters` | see file | Versions of inference, tokenizer, agent loop, Windows and toolchain adapters |
@@ -96,7 +96,7 @@ candidate builds. Channel metadata above is a rule for future releases.
 |---|---|---|
 | Model inference | `LocalMLXChatTransport`, `BacktapeModel` | Existing agent loop and OpenAI-completions parser stay unchanged |
 | Model files | `ModelFileSystem`, `ModelDownloadSource` | Tests use fakes; device uses the real file system and HTTP source |
-| Model catalog | `ModelCatalogEntry`, `ModelCatalogFilter`, `routingOrder` | Theoretical vs verified evidence is explicit; unknown never counts as supported |
+| Model catalog | `LocalModelCatalogEntry`, `LocalModelCatalogFilter`, `routingOrder` | Theoretical vs verified evidence is explicit; unknown never counts as supported |
 | Knowledge | `LocalMemoryStore` schema 2, `LocalKnowledgeArchive` | One store; old schema migrates; no second memory system |
 | Backup | `poki-knowledge-backup` v1 | Checksums and manifest are validated before any write |
 | Automation | `poki-mcp` v1 and existing approval gate | Imported skills and macros do not grant permissions |

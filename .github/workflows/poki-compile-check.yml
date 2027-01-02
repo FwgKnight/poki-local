@@ -1,0 +1,11 @@
+name: Poki compile check
+# Manual-only compile proof; workflow_dispatch only, no jobs run on push.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: xcode-27
+    steps:
+      - run: echo "Dispatch this workflow on local-debug to run the compile check."

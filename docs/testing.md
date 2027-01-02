@@ -12,11 +12,12 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 17 tests, OK (exit 0) on 2027-01-02 (turn 4) |
-| JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 8 files valid (exit 0) on 2027-01-02 |
-| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 18 passed, 0 failed (Linux only, turn 4) |
-| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 4 passed, 0 failed (Linux only, turn 4) |
-| Rust `poki-inference` with `llama-cpp` feature flag | `cargo test --manifest-path windows/poki-inference/Cargo.toml --features llama-cpp` | 4 passed, 0 failed (Linux only, turn 4) |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 20 tests, OK (exit 0) on 2027-01-02 (turn 5) |
+| JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 10 contract files valid, exit 0 on 2027-01-02 (turn 5) |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 23 passed, 0 failed (Linux only, turn 5) |
+| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 5 passed, 0 failed (Linux only, turn 5) |
+| Rust `poki-inference` with `llama-cpp` feature flag | `cargo test --manifest-path windows/poki-inference/Cargo.toml --features llama-cpp` | 5 passed, 0 failed (Linux only, turn 5) |
+| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 5) |
 | `desktop/` workspace metadata | `cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml` | exit 0 (workspace untouched) |
 
 No Swift compile, no Xcode test, no device run, no Windows run was possible here. The Rust
@@ -49,6 +50,22 @@ Added in turn 4 (pure, no MLX, not in the workflow filter):
   slot, cancelled waiter never runs, queue depth limit, idle unload before/after the warm
   timer, no idle unload during an active request, safe model switch, failed-load recovery,
   reclamation leak reported and blocking loads until allocations return, shutdown.
+
+Added in turn 5 (pure, no MLX, not in the workflow filter yet):
+- `LocalModelManagerTests` (12 tests): catalog validation and pinned revisions, enqueue and
+  revision guard, download with SHA-256 verification before install, hash mismatch, size
+  mismatch, retry with partial-file Range resume, source without Range restarts from zero,
+  pause/resume, FIFO queue, local directory import with catalog verification, missing marker
+  or tampered file hides the model, incomplete-download cleanup, shared settings file shape.
+  Uses `FakeModelFileSystem` and `FakeDownloadSource` only.
+- `LocalBenchmarkLabTests` (7 tests): all seven profiles have distinct deterministic
+  workloads, fixed-backend numbers are exact (load 1.5 s, prefill 30 tok/s, TTFT 0.8 s,
+  generation 10 tok/s, peak/headroom memory, failure rate), failures change outcome, backend
+  load/unload counts, record validation rejects negative or impossible values, history limit,
+  JSON/CSV round trip and version refusal, comparison guard refuses different workloads.
+- `LocalSettingsFile` is checked inside `LocalModelManagerTests` against the shared schema keys.
+- No workflow suite entry was added because `poki-local-approved.yml` must not be edited while
+  the approved run is active. Add these suites after the run ends.
 - `LocalValidationLabTests` (16 tests): deterministic arithmetic/instruction/structured checks
   pass under the extended profile, wrong answers fail by category, profile check counts,
   JSON Schema subset validation, one regression test per mock tool case (8) plus extra

@@ -23,6 +23,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 foreach ($manifest in @(
     "windows/poki-core/Cargo.toml",
     "windows/poki-inference/Cargo.toml",
+    "windows/poki-cli/Cargo.toml",
     "windows/poki-app/src-tauri/Cargo.toml"
 )) {
     $path = Join-Path $root $manifest

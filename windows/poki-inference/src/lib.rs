@@ -131,6 +131,75 @@ impl InferenceProvider for LlamaCppCpuProvider {
     }
 }
 
+/// Windows CPU-only provider. It is the only provider intended for `Poki.exe` on a real Windows
+/// machine: CPU inference only, no GPU offload, no server, no cloud. Until llama.cpp is linked it
+/// reports all capabilities false and every real call returns `NotAvailable` with the reason.
+#[derive(Debug, Default)]
+pub struct WindowsCpuProvider {
+    inner: LlamaCppCpuProvider,
+}
+
+impl WindowsCpuProvider {
+    pub const REASON: &'static str = LlamaCppCpuProvider::REASON;
+
+    pub fn new() -> Self {
+        Self { inner: LlamaCppCpuProvider::new() }
+    }
+
+    /// The only acceleration path this provider is designed for.
+    pub fn intended_acceleration() -> &'static str {
+        "cpu_only"
+    }
+
+    /// GPU offload is not part of the CPU provider and is never reported.
+    pub fn gpu_offload_supported() -> bool {
+        false
+    }
+}
+
+impl InferenceProvider for WindowsCpuProvider {
+    fn name(&self) -> &'static str {
+        if cfg!(feature = "llama-cpp") { "poki-windows-cpu" } else { "poki-windows-cpu-unlinked" }
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        // Honest while unlinked: no capability is claimed until a real backend passes tests.
+        ProviderCapabilities::default()
+    }
+
+    fn load(&mut self, model: &ModelDescriptor) -> Result<(), InferenceError> {
+        self.inner.load(model)
+    }
+
+    fn unload(&mut self) -> Result<(), InferenceError> {
+        self.inner.unload()
+    }
+
+    fn is_loaded(&self) -> bool {
+        self.inner.is_loaded()
+    }
+
+    fn tokenize_count(&self, text: &str) -> Result<usize, InferenceError> {
+        self.inner.tokenize_count(text)
+    }
+
+    fn generate(
+        &mut self,
+        request: &GenerationRequest,
+        on_chunk: &mut dyn FnMut(GenerationChunk),
+    ) -> Result<(), InferenceError> {
+        self.inner.generate(request, on_chunk)
+    }
+
+    fn cancel(&mut self) {
+        self.inner.cancel();
+    }
+
+    fn memory_report(&self) -> MemoryReport {
+        self.inner.memory_report()
+    }
+}
+
 /// Test-only provider. Counts tokens as whitespace-separated words. Never used in production.
 #[derive(Debug, Default)]
 pub struct MockProvider {
@@ -303,6 +372,30 @@ mod tests {
         assert_eq!(error.error_class(), ErrorClass::BackendInitializationFailure);
         assert!(chunks.is_empty());
         assert_eq!(provider.memory_report(), MemoryReport::default());
+    }
+
+    #[test]
+    fn windows_cpu_provider_reports_honest_capabilities_and_unavailable() {
+        let mut provider = WindowsCpuProvider::new();
+        let expected_name = if cfg!(feature = "llama-cpp") { "poki-windows-cpu" } else { "poki-windows-cpu-unlinked" };
+        assert_eq!(provider.name(), expected_name);
+        assert_eq!(WindowsCpuProvider::intended_acceleration(), "cpu_only");
+        assert!(!WindowsCpuProvider::gpu_offload_supported());
+        let capabilities = provider.capabilities();
+        // Unlinked: every capability stays false. No GPU offload, no CPU claim, no streaming claim.
+        assert_eq!(capabilities, ProviderCapabilities::default());
+        assert!(!capabilities.cpu);
+        assert!(!capabilities.gpu_offload);
+        assert!(!provider.is_loaded());
+        assert_eq!(provider.load(&model()), Err(InferenceError::NotAvailable(WindowsCpuProvider::REASON)));
+        assert!(WindowsCpuProvider::REASON.contains("not linked"));
+        assert_eq!(provider.tokenize_count("hello"), Err(InferenceError::NotAvailable(WindowsCpuProvider::REASON)));
+        let mut chunks = Vec::new();
+        let error = provider.generate(&request(8), &mut |c| chunks.push(c)).unwrap_err();
+        assert_eq!(error.code(), "backend_not_available");
+        assert!(chunks.is_empty());
+        assert_eq!(provider.memory_report(), MemoryReport::default());
+        assert_eq!(provider.unload(), Ok(()));
     }
 
     #[test]

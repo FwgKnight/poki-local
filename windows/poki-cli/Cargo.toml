@@ -1,0 +1,15 @@
+[package]
+name = "poki-cli"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Headless Project Poki command path for the Windows edition: list models and print diagnostics."
+publish = false
+
+[dependencies]
+poki-core = { path = "../poki-core" }
+poki-inference = { path = "../poki-inference" }
+
+[[bin]]
+name = "poki-cli"
+path = "src/main.rs"

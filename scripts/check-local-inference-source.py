@@ -279,5 +279,109 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('exit 0', check)
 
 
+    def test_model_manager_catalog_download_and_import_rules(self):
+        manager = (APP / 'Runtime/LocalModelManager.swift').read_text()
+        for expected in ('enum ModelCompatibilityLabel', 'struct ModelCatalogEntry', 'struct ModelCatalog',
+                         'protocol ModelFileSystem', 'protocol ModelDownloadSource',
+                         'struct InstalledModelManifest', 'final class LocalModelManager',
+                         'func enqueue(modelID: String, revision: String? = nil)',
+                         'revisionMismatch', 'func pause(modelID: String)', 'func resume(modelID: String)',
+                         'func retry(modelID: String)', 'func processQueue()', 'func run(modelID: String)',
+                         'func importLocalDirectory(', 'func cleanupIncomplete()', 'func storageUsage()',
+                         'complete.marker', 'hashMismatch', 'sizeMismatch', 'supportsRange',
+                         'verifyFiles(directory:', 'installedModels()'):
+            self.assertIn(expected, manager)
+        for forbidden in ('URLSession', 'BacktapeModel', 'ModelCatalog.swift', 'cloud'):
+            self.assertNotIn(forbidden, manager)
+        self.assertNotIn('testedOnDevice', manager.split('static let current')[1].split('enum LocalModelNames')[0],
+                         'Built-in catalog must not claim device-tested models')
+        self.assertNotIn('sha256: "', manager.split('static let current')[1].split('enum LocalModelNames')[0],
+                         'Built-in catalog must not contain invented hashes')
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalModelManagerTests.swift').read_text()
+        for name in ('testCatalogValidationAndPinnedRevisions',
+                     'testEnqueueRejectsUnknownModelAndWrongRevision',
+                     'testDownloadVerifiesHashAndOnlyThenMarksInstalled',
+                     'testHashMismatchFailsAndDoesNotInstall',
+                     'testSizeMismatchFailsAndDoesNotInstall',
+                     'testRetryResumesFromPartialFileWithRange',
+                     'testSourceWithoutRangeRestartsFileFromZero',
+                     'testPauseAndResumeKeepsPartialBytes',
+                     'testQueueProcessesInFIFOOrder',
+                     'testImportLocalDirectoryVerifiesAndPins',
+                     'testMissingMarkerOrTamperedFileHidesInstalledModelAndCleanupRemovesIncomplete',
+                     'testSharedSettingsFileSchemaShape'):
+            self.assertIn(name, tests)
+        self.assertIn('FakeModelFileSystem', tests)
+        self.assertIn('FakeDownloadSource', tests)
+        self.assertNotIn('URLSession', tests)
+
+    def test_benchmark_lab_profiles_records_export_and_guard(self):
+        lab = (APP / 'Runtime/LocalBenchmarkLab.swift').read_text()
+        for expected in ('enum LocalBenchmarkProfile', 'case quick', 'case standard', 'case extended',
+                         'case coding', 'case reasoning', 'case toolCalling = "tool_calling"',
+                         'case sustained', 'struct BenchmarkWorkload', 'var digest: String',
+                         'protocol LocalBenchmarkBackend', 'final class FixedBenchmarkBackend',
+                         'struct BenchmarkRecord', 'func validate() throws', 'struct BenchmarkRunner',
+                         'struct BenchmarkHistory', 'static let currentSchemaVersion = 1',
+                         'func csv()', 'func jsonData()', 'unsupportedSchemaVersion',
+                         'enum BenchmarkComparisonGuard', 'incompatibleWorkload',
+                         'loadTimeSeconds', 'prefillTokensPerSecond', 'timeToFirstTokenSeconds',
+                         'generationTokensPerSecond', 'peakMemoryBytes', 'headroomBytes', 'failureRate'):
+            self.assertIn(expected, lab)
+        for forbidden in ('URLSession', 'BacktapeModel', 'MLX'):
+            self.assertNotIn(forbidden, lab)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalBenchmarkLabTests.swift').read_text()
+        for name in ('testAllProfilesHaveDistinctDeterministicWorkloads',
+                     'testFixedBackendProducesExactCheckableNumbers',
+                     'testFailuresAreCountedInFailureRateAndOutcome',
+                     'testBackendLoadAndUnloadAreCalledOncePerRun',
+                     'testRecordValidationRejectsImpossibleValues',
+                     'testHistoryVersioningLimitJSONAndCSV',
+                     'testComparisonGuardRefusesDifferentWorkloads'):
+            self.assertIn(name, tests)
+        self.assertIn('failIterations', tests)
+
+    def test_windows_third_slice_catalog_settings_cli_and_contracts(self):
+        for schema_name in ('settings.schema.json', 'model-catalog.schema.json'):
+            import json
+            schema = json.loads((ROOT / 'shared/contracts' / schema_name).read_text())
+            self.assertEqual(schema['type'], 'object')
+            self.assertIn('required', schema)
+            self.assertIn('additionalProperties', schema)
+        settings_schema = (ROOT / 'shared/contracts/settings.schema.json').read_text()
+        for field in ('schemaVersion', 'localOnly', 'contextProfile', 'maxOutputTokens', 'diagnosticsEnabled',
+                      'minimal', 'conservative', 'balanced', 'extended'):
+            self.assertIn(field, settings_schema)
+        swift_settings = (APP / 'Runtime/LocalSettingsFile.swift').read_text()
+        for field in ('schemaVersion', 'localOnly', 'contextProfile', 'maxOutputTokens', 'diagnosticsEnabled',
+                      'unknownKey', 'unsupportedVersion', 'allowedKeys'):
+            self.assertIn(field, swift_settings)
+        rust_settings = (ROOT / 'windows/poki-core/src/settings_file.rs').read_text()
+        for field in ('pub struct SettingsFile', 'pub fn to_json', 'pub fn parse', 'UnknownKey',
+                      'UnsupportedVersion', 'additionalProperties', 'settings.schema.json'):
+            self.assertIn(field, rust_settings)
+        catalog = (ROOT / 'windows/poki-core/src/catalog.rs').read_text()
+        for expected in ('pub struct CatalogEntry', 'pub struct Catalog', 'BUILTIN_CATALOG',
+                         'pub fn install_catalog_model', 'RevisionMismatch', 'SizeMismatch', 'HashMismatch',
+                         'sha256_hex'):
+            self.assertIn(expected, catalog)
+        provider = (ROOT / 'windows/poki-inference/src/lib.rs').read_text()
+        for expected in ('pub struct WindowsCpuProvider', 'intended_acceleration', 'gpu_offload_supported',
+                         'cpu_only', 'ProviderCapabilities::default()'):
+            self.assertIn(expected, provider)
+        cli_toml = (ROOT / 'windows/poki-cli/Cargo.toml').read_text()
+        self.assertIn('name = "poki-cli"', cli_toml)
+        cli = (ROOT / 'windows/poki-cli/src/lib.rs').read_text()
+        for expected in ('pub fn run(args: &[String])', 'list-models', 'diagnostics', 'unknown command',
+                         'FileModelStore', 'SettingsFile::parse', 'WindowsCpuProvider'):
+            self.assertIn(expected, cli)
+        self.assertTrue((ROOT / 'windows/poki-cli/src/main.rs').exists())
+        self.assertIn('poki-cli', (ROOT / 'windows/scripts/test.ps1').read_text())
+        self.assertIn('poki-cli', (ROOT / 'windows/scripts/build.ps1').read_text())
+        self.assertIn('poki-cli', (ROOT / 'windows/scripts/check.ps1').read_text())
+        self.assertIn('model-catalog.schema.json', (ROOT / 'shared/contracts/README.md').read_text())
+        self.assertIn('settings.schema.json', (ROOT / 'shared/contracts/README.md').read_text())
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://poki.local/schemas/settings-1.json",
+  "title": "PokiSettings",
+  "type": "object",
+  "required": ["schemaVersion", "localOnly", "contextProfile", "maxOutputTokens", "diagnosticsEnabled"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "localOnly": { "type": "boolean" },
+    "contextProfile": { "type": "string", "enum": ["minimal", "conservative", "balanced", "extended"] },
+    "maxOutputTokens": { "type": "integer", "minimum": 1, "maximum": 4096 },
+    "diagnosticsEnabled": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

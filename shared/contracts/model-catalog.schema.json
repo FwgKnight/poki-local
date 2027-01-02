@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://poki.local/schemas/model-catalog-1.json",
+  "title": "PokiModelCatalog",
+  "type": "object",
+  "required": ["schemaVersion", "version", "generatedAt", "entries"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "version": { "type": "string" },
+    "generatedAt": { "type": "string" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["schemaVersion", "id", "family", "revision", "format", "quantization", "sizeBytes", "contextLimit", "roles", "compatibility", "measured", "files"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "id": { "type": "string" },
+          "family": { "type": "string" },
+          "revision": { "type": "string" },
+          "format": { "type": "string", "enum": ["mlx", "gguf"] },
+          "quantization": { "type": "string" },
+          "parameters": { "type": "string" },
+          "license": { "type": "string" },
+          "source": { "type": "string" },
+          "sizeBytes": { "type": "integer", "minimum": 0 },
+          "contextLimit": { "type": "integer", "minimum": 1 },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "compatibility": {
+            "type": "string",
+            "enum": ["tested_on_device", "likely", "limited", "not_recommended", "unsupported", "unknown"]
+          },
+          "measured": { "type": "boolean" },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "sizeBytes"],
+              "properties": {
+                "name": { "type": "string" },
+                "sizeBytes": { "type": "integer", "minimum": 0 },
+                "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

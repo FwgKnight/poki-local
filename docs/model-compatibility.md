@@ -26,13 +26,36 @@ Notes:
 - Do not infer compatibility from a model name alone. Add a model only after a real isolation
   run and validation pass on the target device.
 
+## Versioned model catalog (turn 5, source only)
+
+- `local-compatible` catalog record types exist in Swift (`ModelCatalogEntry` /
+  `ModelCatalog`, `Runtime/LocalModelManager.swift`) and Rust (`CatalogEntry` / `Catalog`,
+  `windows/poki-core/src/catalog.rs`), with a JSON Schema in
+  `shared/contracts/model-catalog.schema.json`.
+- Both built-in catalogs pin the same revisions: Qwen 3 1.7B
+  `3b1b1768f8f8cf8351c712464f906e86c2b8269e` and Qwen 3.5 2B
+  `674aaa7240b91e8012fcad5d791b7dfe5ba90207`.
+- Entries start with compatibility `likely`, `measured = false`, and no SHA-256 hash. No built-in
+  entry claims `tested_on_device`. Real hashes and measured labels are added only after a real
+  download and device run.
+- Status: `IMPLEMENTED_UNVERIFIED` (pure tests only; no iOS compile, no Windows build).
+
 ## Windows local models
 
-- `PLANNED`: GGUF models through a llama.cpp backend, CPU first, CUDA/AMD acceleration when
-  available, configurable GPU offload. No model is validated on Windows yet.
+- `PARTIAL` source: CPU-only GGUF path is the only intended target. `WindowsCpuProvider` and
+  `LlamaCppCpuProvider` report all capabilities false and return `NotAvailable` until llama.cpp
+  is linked. No GPU offload. No model is validated on Windows yet.
 
-## Compatibility classification labels (model manager, planned)
+## Compatibility classification labels (model catalog)
 
-Tested on this device; Likely compatible; Limited; Not recommended; Unsupported; Unknown.
-Distinguish estimates from measurements. These labels belong to the planned catalog (Phase 6)
-and are not yet implemented.
+`tested_on_device`; `likely`; `limited`; `not_recommended`; `unsupported`; `unknown`.
+These labels are estimates or labels, not measurements, except `tested_on_device`, which
+requires `measured = true` and real device evidence. The label list is implemented in the
+catalog record types (turn 5); it is not yet shown in a model manager UI.
+
+## Benchmark evidence (turn 5, source only)
+
+`LocalBenchmarkLab` defines strict records (load time, prefill speed, time to first token,
+generation speed, peak memory, headroom, failure rate) and refuses to compare runs with
+different workloads. Fake-backend tests prove the arithmetic only. No real benchmark has run
+on the iPhone, and none on Windows.

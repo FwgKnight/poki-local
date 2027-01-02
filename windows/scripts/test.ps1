@@ -23,4 +23,8 @@ Write-Host "Poki inference contract tests"
 cargo test --manifest-path (Join-Path $root "windows/poki-inference/Cargo.toml")
 if ($LASTEXITCODE -ne 0) { Write-Error "poki-inference tests failed"; exit 1 }
 
-Write-Host "Poki core and inference tests passed. The Tauri UI shell build is separate: run build.ps1."
+Write-Host "Poki headless CLI tests"
+cargo test --manifest-path (Join-Path $root "windows/poki-cli/Cargo.toml")
+if ($LASTEXITCODE -ne 0) { Write-Error "poki-cli tests failed"; exit 1 }
+
+Write-Host "Poki core, inference and CLI tests passed. The Tauri UI shell build is separate: run build.ps1."

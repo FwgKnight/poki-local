@@ -43,9 +43,11 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 ## KI-005 Model file checks use sizes, not hashes on iOS
 
 - Status: `PARTIAL`.
-- The iOS download audit checks file names and sizes plus a completion marker. Cryptographic
-  hash verification is `PLANNED` (roadmap phase 3) for iOS. On Windows, `FileModelStore`
-  (source, Linux unit tests only) verifies installed files by size and SHA-256.
+- The running iOS download path (`BacktapeModel`) still checks file names and sizes plus a
+  completion marker. The new `LocalModelManager` checks size and SHA-256 when a hash is present,
+  but the built-in catalog has no trusted hashes yet (it does not invent them), so built-in
+  entries are size-checked until real hashes are added. It is not wired into the app yet. On
+  Windows, `FileModelStore` (source, Linux unit tests only) verifies by size and SHA-256.
 
 ## KI-006 Windows edition does not exist yet
 
@@ -68,6 +70,15 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 - Job logs need repository admin rights and returned HTTP 403 without a token, so the cause of
   the long step is not known. Do not edit the workflow while the run is active.
   GitHub's default job timeout (6 h) is the only bound because custom timeouts are prohibited.
+
+## KI-009 Model manager and benchmark lab have no device evidence yet
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `LocalModelManager` and `LocalBenchmarkLab` are pure Swift with fake file system, fake HTTP
+  source and fixed-timing fake backend tests only. No Swift compiler ran in this environment.
+- No benchmark numbers on the iPhone exist. No comparison or benchmark result may be reported as
+  a device measurement until it comes from a real run on the target iPhone.
+- The real download adapter (system HTTP client) is not written; only the rule layer exists.
 
 ## KI-007 Physical-device gates
 

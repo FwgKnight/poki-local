@@ -22,7 +22,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $flag = if ($Configuration -eq "Release") { "--release" } else { "" }
 
 Write-Host "Building poki-core and poki-inference ($Configuration)"
-foreach ($manifest in @("windows/poki-core/Cargo.toml", "windows/poki-inference/Cargo.toml")) {
+foreach ($manifest in @("windows/poki-core/Cargo.toml", "windows/poki-inference/Cargo.toml", "windows/poki-cli/Cargo.toml")) {
     $path = Join-Path $root $manifest
     if ($flag) { cargo build $flag --manifest-path $path } else { cargo build --manifest-path $path }
     if ($LASTEXITCODE -ne 0) { Write-Error "Build failed for $manifest"; exit 1 }

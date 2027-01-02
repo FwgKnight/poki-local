@@ -114,10 +114,17 @@ struct LocalPromptBuilder {
         }
         let wantedSet = Set(wanted).filter { present.contains($0) }
         // Deterministic and stable: keep the request order.
-        return available.filter { declaration in
+        var chosen = available.filter { declaration in
             guard let name = (declaration["function"] as? [String: Any])?["name"] as? String else { return false }
             return wantedSet.contains(name)
         }
+        // Small internal math tool (turn 10): only a tiny schema, never the agent prompt. It is
+        // handled inside the local transport and needs no automation environment.
+        let alreadyHasMath = chosen.contains { ($0["function"] as? [String: Any])?["name"] as? String == LocalMathTool.name }
+        if !isSimpleLaunch, !alreadyHasMath {
+            chosen.append(LocalMathTool.schema)
+        }
+        return chosen
     }
 
     static func isSimpleLaunch(_ request: String, category: LocalTaskCategory) -> Bool {

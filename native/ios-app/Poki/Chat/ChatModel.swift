@@ -916,6 +916,16 @@ final class ChatModel {
             persist()
             return
         }
+        // Math routing (turn 10): a calculation is answered by the offline engine before any
+        // model prompt, tool schema or automation stack is built. "open Calculator" stays automation.
+        if case .pi(let model) = prepared.engine, model.provider == LocalChatRoute.provider,
+           kind == .poki, !prepared.inSplitView, prepared.continuation == nil,
+           prepared.countedScroll == nil, prepared.images.isEmpty,
+           prepared.you.attachments?.isEmpty != false, prepared.you.textDocuments?.isEmpty != false,
+           case .math(let result) = LocalMathRouter.route(request: prepared.text) {
+            answerLocalMathChat(prepared, result: result)
+            return
+        }
         if case .pi(let model) = prepared.engine, model.provider == LocalChatRoute.provider,
            kind == .poki, !prepared.inSplitView, prepared.continuation == nil,
            prepared.countedScroll == nil, prepared.images.isEmpty,
@@ -1050,6 +1060,23 @@ final class ChatModel {
             awaitingModel = false
             lastOutcome = outcome
         }
+    }
+
+    /// Answers a calculation from the offline engine and never calls the model, tools or device
+    /// automation. No prompt is built, so the fresh-chat token budget cannot overflow here.
+    private func answerLocalMathChat(_ prepared: PreparedSend, result: MathResult) {
+        taskResult = nil
+        taskCalls.removeAll()
+        let replyID = UUID()
+        markDelivered(prepared.you.id)
+        let text = LocalMathRouter.answer(for: result)
+        if let index = entries.firstIndex(where: { $0.id == replyID }) { entries[index].kind = .poki(text) }
+        else { add(.poki(text)) }
+        AppLog.shared.localEvent("Local math route: kind=\(result.kind.rawValue), exact=\(result.exact), verified=\(result.verified), model_calls=0, tools=0")
+        lastOutcome = .done
+        running = false
+        awaitingModel = false
+        persist()
     }
 
     /// Plain local conversation must never start device capture, tools, the agent session or cloud.

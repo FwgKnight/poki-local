@@ -153,3 +153,25 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
   recommendation, driver/VRAM/RAM rules, explicit unavailable probe, auto/hidden/single-instance
   helper, restart backoff and limit, background-mode exit rule.
 - PowerShell `package-installer.ps1` is checked by source structure only; never run on Windows.
+
+
+## Turn 10: math engine, routing, internal math tool and benchmark
+
+- Shared vectors: `shared/contracts/math-vectors.json` (44 cases) cover the owner's four cases
+  (`14 x 93` -> 1302; `What is 14 multiplied by 93?` -> 1302; `/chat 14 x 93?` -> 1302; bare `14 x 93`
+  with and without question mark), arithmetic, fractions, percentages, powers, roots (exact and
+  rounded), unit and temperature conversion, linear equations, and every plain error.
+- Rust on Linux: `cargo test --manifest-path windows/poki-core/Cargo.toml` runs `math_engine` tests
+  that load the shared vectors from disk and check route/answer agreement, plus the owner-case and
+  automation routing test. `cargo test --manifest-path windows/poki-cli/Cargo.toml` covers the CLI
+  `math` command (verify with `cargo run --manifest-path windows/poki-cli/Cargo.toml -- math "14 x 93?"`).
+- Swift tests (not compiled here): `LocalMathTests.swift` (10 tests) load the same shared vectors,
+  cover the owner's four cases, fresh-chat and existing-chat routing, unit conversion, percentage,
+  money sums without drift, plain errors, independent check flags, "open Calculator" automation,
+  math tool size and prompt injection, builder exposure, and raw vs tool-assisted benchmark
+  separation. The fresh-chat test also checks in `ChatModel.swift` source that the math route
+  comes before the plain-chat prompt. Swift is `IMPLEMENTED_UNVERIFIED` until the approved
+  workflow compiles and runs it.
+- `python3 scripts/check-local-inference-source.py` has 34 structural tests, including the turn-10
+  check for engine, router, ChatModel order, transport interception, builder schema, shared
+  vectors, Rust engine/CLI, Swift test names and docs.

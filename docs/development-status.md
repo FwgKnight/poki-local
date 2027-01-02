@@ -95,3 +95,17 @@ Owner on-device facts (iPhone 16 Pro Max, iOS 27.2.1): Qwen 3.5 2B plain chat an
 | Windows helper supervision rules | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/supervision.rs`; pure rules tested on Linux; no process started |
 | Windows outputs `Poki-Portable.zip`, `Poki-Setup.exe`, dependency notes, clean-machine checklist | IMPLEMENTED_UNVERIFIED / EXTERNAL_VALIDATION_PENDING | `package-portable.ps1`, new `package-installer.ps1`; `docs/windows-development.md` checklist; never run on Windows |
 | Swift compile proof | NOT PROVEN | Run `53307500849` still queued with no xcode-27 runner; no new workflow run dispatched; no compiler errors observed |
+
+
+## Turn 10: offline math engine, automatic math routing, internal math tool (source only, NOT compiled)
+
+Owner on-device evidence (iPhone 16 Pro Max, iOS 27.2.1, signed IPA): `14 x 93?` failed with `Poki.LocalInputLimit`; `What is 14 multiplied by 93?` and `/chat 14 x 93?` answered 1292; `14 x 93?` in a fresh chat also failed the budget. Correct answer is 1302.
+
+| Item | Status | Evidence and gaps |
+| --- | --- | --- |
+| Offline exact math engine, Swift and Rust, no network, no external dependency | IMPLEMENTED_UNVERIFIED (Swift) / Rust engine tested on Linux | `Runtime/LocalMathEngine.swift`, `windows/poki-core/src/math_engine.rs`; exact rational arithmetic with checked Int64 overflow; arithmetic, percentages, fractions, powers, roots, unit conversion (length, mass, time, data, temperature), simple linear equations; plain errors for divide by zero, overflow, bad input, incompatible units, no solution, every number; independent check (inverse operation, substitution, reverse conversion) and exact/approximate flag; shared vectors `shared/contracts/math-vectors.json` (44 vectors) exercised by Rust tests on Linux and Swift tests (not compiled) |
+| Automatic math routing before automation/model | IMPLEMENTED_UNVERIFIED | `Chat/LocalMathRouter.swift`; `Chat/ChatModel.swift` calls the router before `LocalInferencePolicy.plainRequest` and before any automation/model prompt, so a bare sum never builds a prompt and never hits the 4,096 budget; "open Calculator" and `/act ...` stay automation; `/chat 14 x 93?` strips the prefix and answers 1302 from the engine; `answerLocalMathChat` logs `model_calls=0, tools=0` |
+| Small internal math tool for local models | IMPLEMENTED_UNVERIFIED | `LocalMathTool.schema` (one string property, under 600 bytes) added by `LocalAgentPrompt.selectTools` only for non-simple tasks; `LocalMLXChatTransport.send` intercepts a `math` tool call, runs the engine, appends the result to the prompt and regenerates (max 2 internal steps, no Pi dispatch, no automation environment, no agent prompt injected); model format correction limit stays 1 |
+| Math benchmark in validation suite, raw vs tool-assisted separated | IMPLEMENTED_UNVERIFIED | `LocalMathBenchmark` with 8 cases and `MathAccuracyReport` fields `rawCorrect/rawTotal` and `assistedCorrect/assistedTotal`, never merged; Swift tests use raw model answers (1292) vs engine answers and assert separate counts; real model runs still need iPhone |
+| Fresh-chat budget overflow fixed by routing | IMPLEMENTED_UNVERIFIED | The engine answers before any prompt builder runs; bounded rebuild path from turn 9 is unchanged; unit tests and source check assert the route precedes `plainRequest` |
+| Swift compile proof | NOT PROVEN | Run `53307500849` (old head `ee337330`, before turns 9 and 10) still in progress on step 7 since 14:17 UTC; no new run dispatched |

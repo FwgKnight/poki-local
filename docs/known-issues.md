@@ -199,3 +199,18 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 - Status: `EXTERNAL_VALIDATION_PENDING` / `BLOCKED_EXTERNAL`.
 - Needs a real iPhone 16 Pro Max on iOS 27.2.1 with an owner-signed IPA, and for Windows a real
   Windows x64 PC. No remote build was started in this batch.
+
+
+## KI-022 Local model arithmetic was wrong and bare sums overflowed the prompt budget
+
+- Status: `IMPLEMENTED_UNVERIFIED` (Swift), Rust engine tested on Linux only.
+- Owner device evidence: `14 x 93?` failed with `Poki.LocalInputLimit`; `What is 14 multiplied by
+  93?` and `/chat 14 x 93?` answered 1292; fresh-chat `14 x 93?` failed the budget.
+- Fix: offline exact rational math engine on iOS and Windows (`LocalMathEngine.swift`,
+  `math_engine.rs`), automatic routing before automation/model prompt, internal `math` tool
+  intercepted inside the local transport, and a math benchmark that reports raw model accuracy
+  and tool-assisted accuracy separately.
+- Not yet verified on the iPhone: the Swift engine, routing and transport changes are not
+  compiled by the Linux environment. Root causes on device were the model doing arithmetic itself,
+  no math route before the automation prompt builder, and no local engine to answer a bare sum.
+  Real model raw vs tool-assisted scores still need the iPhone run.

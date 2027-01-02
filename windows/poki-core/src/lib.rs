@@ -9,6 +9,7 @@ pub mod inference;
 pub mod settings;
 pub mod settings_file;
 pub mod hardware;
+pub mod math_engine;
 pub mod paths;
 pub mod supervision;
 pub mod store;

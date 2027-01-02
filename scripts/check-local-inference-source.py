@@ -766,5 +766,58 @@ class LocalSourceChecks(unittest.TestCase):
             self.assertIn(expected, doc)
 
 
+    def test_turn10_offline_math_engine_routing_tool_and_benchmark(self):
+        engine = (APP / 'Runtime/LocalMathEngine.swift').read_text()
+        for expected in ('struct LocalMathEngine', 'struct MathFraction', 'Cannot divide by zero.',
+                         'The number is too large.', 'That is not a calculation I can read.',
+                         'Cannot convert those units.', 'No solution.', 'Every number works.',
+                         'func verify(', 'multiplied by', 'percent of', 'sqrt', 'solveLinear', 'solveUnit'):
+            self.assertIn(expected, engine)
+        router = (APP / 'Chat/LocalMathRouter.swift').read_text()
+        for expected in ('enum LocalMathRouter', 'looksLikeAppAutomation', 'open calculator' if False else '"open "',
+                         'case .math(let result)', 'enum LocalMathTool', 'static let schema', 'Raw' if False else 'MathAccuracyReport',
+                         'rawCorrect', 'assistedCorrect', 'rawTotal', 'assistedTotal',
+                         'appendingResult', 'must never be merged' if False else 'separate fields'):
+            self.assertIn(expected, router)
+        chat = (APP / 'Chat/ChatModel.swift').read_text()
+        math_pos = chat.find('case .math(let result) = LocalMathRouter.route(request: prepared.text)')
+        plain_pos = chat.find('let prompt = LocalInferencePolicy.plainRequest(prepared.text)')
+        self.assertGreater(math_pos, 0)
+        self.assertGreater(plain_pos, math_pos, 'math route must be decided before automation and plain prompt')
+        self.assertIn('answerLocalMathChat', chat)
+        self.assertIn('model_calls=0, tools=0', chat)
+        transport = (APP / 'Chat/LocalMLXChatTransport.swift').read_text()
+        for expected in ('LocalMathTool.mathCall(in: answer)', 'LocalMathTool.appendingResult', 'mathSteps', 'internal math tool step'):
+            self.assertIn(expected, transport)
+        builder = (APP / 'Chat/LocalAgentPrompt.swift').read_text()
+        for expected in ('LocalMathTool.schema', 'if !isSimpleLaunch, !alreadyHasMath'):
+            self.assertIn(expected, builder)
+        vectors = (ROOT / 'shared/contracts/math-vectors.json').read_text()
+        for expected in ('"input": "14 x 93?"', '"expected": "1302"', 'What is 14 multiplied by 93?',
+                         '/chat 14 x 93?', 'open Calculator', 'Cannot divide by zero.', 'sqrt(2)', '3x + 5 = 20'):
+            self.assertIn(expected, vectors)
+        self.assertGreaterEqual(vectors.count('{"input"'), 40)
+        rust = (ROOT / 'windows/poki-core/src/math_engine.rs').read_text()
+        for expected in ('pub fn solve(', 'pub fn route(', 'shared/contracts/math-vectors.json',
+                         'shared_vectors_agree_with_swift', 'owner_cases_route_to_engine_and_automation_stays_automation',
+                         'Cannot divide by zero.', 'Exact' if False else 'pub struct Fraction'):
+            self.assertIn(expected, rust)
+        lib = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        self.assertIn('pub mod math_engine;', lib)
+        cli = (ROOT / 'windows/poki-cli/src/lib.rs').read_text()
+        self.assertIn('"math" => math(&args[1..])', cli)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalMathTests.swift').read_text()
+        for name in ('testSharedVectorsAgreeWithSwiftEngine', 'testOwnerFourCasesYieldExact1302',
+                     'testOwnerCaseFreshAndExistingChatUseSameEngineRoute',
+                     'testRoutingSeparatesCalculationFromAppAutomation', 'testExactMoneyStyleSumsDoNotDrift',
+                     'testErrorsArePlainAndNeverGuess', 'testIndependentCheckAndApproximationMarking',
+                     'testMathToolIsSmallAndNeedsNoAgentPrompt', 'testBuilderExposesMathToolWithoutSimpleLaunchOverhead',
+                     'testRawAndToolAssistedAccuracyAreReportedSeparately'):
+            self.assertIn(name, tests)
+        docs = (ROOT / 'docs/development-status.md').read_text()
+        self.assertIn('Turn 10', docs)
+        self.assertIn('math-vectors.json', docs)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -337,12 +337,16 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
         let start = Date()
         var output: Data?
         var lastFailure = Failure.invalidReply
-        // At most one format correction. Nothing is dispatched until a complete response is validated.
-        // Never replay a dispatched action; the retry happens entirely inside this transport turn.
-        for attempt in 0...1 {
+        var currentPrompt = prompt
+        var formatAttempts = 0
+        var mathSteps = 0
+        // At most one format correction and at most two internal math tool steps. The math tool
+        // runs inside this transport (no Pi dispatch, no automation environment). Nothing is
+        // dispatched until a complete response is validated.
+        while formatAttempts <= 1 {
             try Task.checkCancellation()
-            let correction = attempt == 0 ? "" : "\nYour previous output was rejected before any action was sent. Return one valid JSON object using only a listed tool or a permitted reply. Do not repeat previous text."
-            guard let answer = await generate(prompt, instructions + correction) else {
+            let correction = formatAttempts == 0 ? "" : "\nYour previous output was rejected before any action was sent. Return one valid JSON object using only a listed tool or a permitted reply. Do not repeat previous text."
+            guard let answer = await generate(currentPrompt, instructions + correction) else {
                 try Task.checkCancellation()
                 await MainActor.run { AppLog.shared.trace("Local route: inference returned no answer; no tool dispatched") }
                 if realInference, let reason = await MainActor.run(body: { BacktapeModel.shared.lastInferenceFailure }) {
@@ -352,6 +356,17 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
             }
             try Task.checkCancellation()
             do {
+                if let arguments = LocalMathTool.mathCall(in: answer), mathSteps < 2 {
+                    guard let object = try? JSONSerialization.jsonObject(with: Data(arguments.utf8)) as? [String: Any],
+                          let expression = object["expression"] as? String, !expression.isEmpty else { throw Failure.invalidReply }
+                    mathSteps += 1
+                    let result = LocalMathTool.execute(expression: expression)
+                    guard let next = LocalMathTool.appendingResult(result, expression: expression, to: currentPrompt) else { throw Failure.invalidReply }
+                    currentPrompt = next
+                    await MainActor.run { AppLog.shared.trace("Local route: internal math tool step \(mathSteps) (engine, no dispatch)") }
+                    continue
+                }
+                if LocalMathTool.mathCall(in: answer) != nil { throw Failure.invalidReply }
                 let bytes = try Self.response(answer, allowed: tools, model: LocalChatRoute.modelID(choice), schemas: schemas)
                 let isTool = String(decoding: bytes, as: UTF8.self).contains("\"finish_reason\":\"tool_calls\"")
                 if initialTool && !isTool { throw Failure.toolRequired }
@@ -359,7 +374,8 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
                 break
             } catch {
                 lastFailure = (error as? Failure) ?? .invalidReply
-                let retrying = attempt == 0
+                let retrying = formatAttempts == 0
+                formatAttempts += 1
                 await MainActor.run { AppLog.shared.trace("Local route: rejected structured response; \(retrying ? "one correction attempt" : "stopping"); no action dispatched") }
             }
         }

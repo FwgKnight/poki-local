@@ -1,5 +1,5 @@
 //! Headless Project Poki command path. It needs no Tauri UI, no window and no backend.
-//! Commands: `list-models`, `diagnostics`, `help`. It never pretends that inference works.
+//! Commands: `list-models`, `diagnostics`, `math`, `help`. It never pretends that inference works.
 
 use poki_core::catalog::BUILTIN_CATALOG;
 use poki_core::settings_file::SettingsFile;
@@ -7,7 +7,7 @@ use poki_core::store::FileModelStore;
 use poki_core::traits::ModelStore;
 use poki_inference::{InferenceProvider, WindowsCpuProvider};
 
-pub const USAGE: &str = "poki-cli commands:\n  list-models [--store DIR]   list installed models with real size and verification state\n  diagnostics [--store DIR] [--settings FILE]   print metadata-only diagnostics\n  help                        show this text";
+pub const USAGE: &str = "poki-cli commands:\n  list-models [--store DIR]   list installed models with real size and verification state\n  diagnostics [--store DIR] [--settings FILE]   print metadata-only diagnostics\n  math EXPRESSION             answer a calculation with the offline math engine\n  help                        show this text";
 
 fn option(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -30,7 +30,22 @@ pub fn run(args: &[String]) -> (i32, String) {
         "help" | "--help" | "-h" => (0, USAGE.to_string()),
         "list-models" => list_models(&args[1..]),
         "diagnostics" => diagnostics(&args[1..]),
+        "math" => math(&args[1..]),
         other => (2, format!("error: unknown command '{other}'\n{USAGE}")),
+    }
+}
+
+fn math(args: &[String]) -> (i32, String) {
+    let request = args.join(" ");
+    if request.trim().is_empty() {
+        return (2, "error: math needs an expression".to_string());
+    }
+    match poki_core::math_engine::route(&request) {
+        poki_core::math_engine::MathRoute::Math(result) => (0, poki_core::math_engine::answer(&result)),
+        poki_core::math_engine::MathRoute::Automation => {
+            (0, "Automation request: not a calculation; the app should use the automation route.".to_string())
+        }
+        poki_core::math_engine::MathRoute::Chat => (1, "Not a calculation.".to_string()),
     }
 }
 

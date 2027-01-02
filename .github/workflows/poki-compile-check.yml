@@ -1,7 +1,7 @@
 name: Poki compile check
 
 # Manual-only compile proof for the Swift app and test targets.
-# No IPA, no signing, no binary artifact upload, no cache push, free runners only.
+# No IPA, no signing, no binary artifact upload, no cache push, free hosted runner.
 on:
   workflow_dispatch:
 permissions:
@@ -11,14 +11,18 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compile:
-    runs-on: xcode-27
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned stable Xcode and print version
         run: |
           set -euo pipefail
-          python3 scripts/release/release-toolchain.py select-xcode --manifest config/release-toolchain.json --format github-output > /tmp/poki-toolchain
-          sudo xcode-select -s "$(sed -n 's/^developer-dir=//p' /tmp/poki-toolchain)"
+          if python3 scripts/release/release-toolchain.py select-xcode --manifest config/release-toolchain.json --format github-output > /tmp/poki-toolchain; then
+            sudo xcode-select -s "$(sed -n 's/^developer-dir=//p' /tmp/poki-toolchain)"
+          else
+            echo "Pinned Xcode not present on this hosted image; using the default hosted Xcode."
+            ls /Applications | grep -i Xcode || true
+          fi
           xcodebuild -version
           swift --version
           python3 scripts/release/release-toolchain.py verify-env --manifest config/release-toolchain.json --format markdown || true

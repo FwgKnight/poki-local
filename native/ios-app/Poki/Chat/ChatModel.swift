@@ -907,6 +907,16 @@ final class ChatModel {
         store.flush(sessionID: sessionID)
         let localTask = "\(prepared.runSession)#\(token)"
         if case .pi(let model) = prepared.engine, model.provider == LocalChatRoute.provider,
+           !prepared.images.isEmpty {
+            let words = "This local Qwen route supports text only. Remove the image attachment and retry, or explicitly select a compatible model. No cloud fallback."
+            AppLog.shared.localEvent("Local route refused unsupported image attachment before device preparation")
+            add(.note(.problem(words)))
+            lastOutcome = .failed(words)
+            running = false; awaitingModel = false
+            persist()
+            return
+        }
+        if case .pi(let model) = prepared.engine, model.provider == LocalChatRoute.provider,
            kind == .poki, !prepared.inSplitView, prepared.continuation == nil,
            prepared.countedScroll == nil, prepared.images.isEmpty,
            prepared.you.attachments?.isEmpty != false, prepared.you.textDocuments?.isEmpty != false,

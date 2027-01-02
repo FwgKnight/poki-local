@@ -323,26 +323,72 @@ private struct ChatTraceView: View {
     @State private var log = AppLog.shared
     @State private var validation: Task<Void, Never>?
     @State private var validationResult = "Not tested this session"
+    @State private var repetitions = 1
+    @State private var confirmClearMetrics = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Local inference") {
+                Section("Device information") {
+                    Text(BacktapeModel.deviceSummary).font(.caption.monospaced())
                     Text(BacktapeModel.resources).font(.caption.monospaced())
+                }
+                Section("Local inference") {
                     Text("Model: \(BacktapeModel.shared.choice.name)")
+                    Text("Revision: \(BacktapeModel.shared.choice.revision)").font(.caption.monospaced())
+                    let audit = BacktapeModel.shared.fileAudit
+                    Text("Files: \(audit.matchingFiles)/\(audit.totalFiles) size-checked")
+                    Text(audit.complete ? "Download complete; inference compatibility requires testing." : "Download incomplete or unavailable.")
+                        .font(.caption)
+                    Picker("Math checks", selection: $repetitions) {
+                        Text("Quick (1)").tag(1)
+                        Text("Repeat (3)").tag(3)
+                        Text("Repeat (5)").tag(5)
+                    }.disabled(validation != nil)
                     Text(validationResult).foregroundStyle(.secondary)
+                    if let last = log.validations.last(where: { $0.model == BacktapeModel.shared.choice.id }) {
+                        Text("Saved test: \(last.passedChecks)/\(last.requestedChecks) math • tool: \(last.toolCheck) • \(last.outcome)")
+                        Text("Revision: \(last.revision) • build \(last.build)").font(.caption)
+                        Text(last.date, style: .date).font(.caption)
+                    }
                     if validation != nil {
                         Button("Cancel validation", role: .cancel) { validation?.cancel() }
                     } else {
                         Button("Validate downloaded model") {
                             validationResult = "Testing locally…"
+                            let count = repetitions
                             validation = Task { @MainActor in
-                                validationResult = await BacktapeModel.shared.validateLocalModel()
+                                validationResult = await BacktapeModel.shared.validateLocalModel(repetitions: count)
                                 validation = nil
                             }
                         }.disabled(!BacktapeModel.shared.ready)
                     }
                     Text("Use /chat for lightweight conversation or /act for phone tasks. Validation tests chat and tool-call format without executing a tool.").font(.caption)
+                }
+                Section("Inference history") {
+                    if log.historyStorageError { Text("Diagnostics storage failed. Export available records before closing.").foregroundStyle(.red) }
+                    if log.inferenceRecords.isEmpty { Text("No inference records yet.").foregroundStyle(.secondary) }
+                    ForEach(Array(log.inferenceRecords.reversed().prefix(10))) { record in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(record.model) • \(record.route) • \(record.outcome.rawValue)")
+                            Text(record.started, style: .time)
+                            Text("Last stage: \(record.stage.rawValue) • build \(record.build)")
+                            if let code = record.failureCode { Text("Code: \(code)") }
+                            Text("Lowest sampled headroom: \(record.minimumHeadroomBytes / 1_048_576) MiB • thermal: \(record.maximumThermalState)")
+                            if let peak = record.peakMLXBytes { Text("MLX peak: \(peak / 1_048_576) MiB") }
+                            if let prompt = record.promptTokens, let output = record.generatedTokens {
+                                Text("Tokens: \(prompt) input / \(output) output")
+                            }
+                            if let first = record.firstOutputSeconds { Text("First output: \(first, specifier: "%.2f") s") }
+                            if let speed = record.tokensPerSecond { Text("Decode: \(speed, specifier: "%.2f") tok/s") }
+                            if let elapsed = record.elapsedSeconds { Text("Elapsed: \(elapsed, specifier: "%.2f") s") }
+                        }.font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                    ShareLink(item: log.inferenceHistoryJSON) { Label("Export inference metrics (JSON)", systemImage: "square.and.arrow.up") }
+                        .disabled(log.inferenceRecords.isEmpty)
+                    Button("Clear inference history", role: .destructive) { confirmClearMetrics = true }
+                        .disabled(log.inferenceRecords.isEmpty)
+                    Text("Inference success does not prove a phone action succeeded. An interrupted record does not identify the OS termination reason.").font(.caption)
                 }
                 Section {
                     if log.traceLines.isEmpty {
@@ -357,6 +403,10 @@ private struct ChatTraceView: View {
                 } footer: {
                     Text("If Poki closed unexpectedly, the last saved event may identify the stage where it stopped. An unfinished task does not prove a crash.")
                 }
+            }
+            .confirmationDialog("Clear saved inference metrics?", isPresented: $confirmClearMetrics, titleVisibility: .visible) {
+                Button("Clear saved metrics", role: .destructive) { log.clearInferenceHistory() }
+                Button("Cancel", role: .cancel) {}
             }
             .onDisappear { validation?.cancel() }
             .navigationTitle("Chat diagnostics")

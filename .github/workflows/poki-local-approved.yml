@@ -61,7 +61,7 @@ jobs:
           import re
           from pathlib import Path
           log = Path('build/fork-tests.log').read_text(errors='replace')
-          for suite, expected in {'LocalMLXChatTransportTests':22, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5}.items():
+          for suite, expected in {'LocalMLXChatTransportTests':27, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5}.items():
               passed = set(re.findall(r"Test Case '-\[[^\]]*\b" + suite + r" (test\w+)\]' passed", log))
               if len(passed) < expected:
                   raise SystemExit(f'{suite}: only {len(passed)}/{expected} required tests reported passing')

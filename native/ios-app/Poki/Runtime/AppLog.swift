@@ -17,6 +17,24 @@ final class AppLog {
     private var traceFile: URL { localDirectory.appendingPathComponent("trace.txt") }
     private var checkpoint: URL { localDirectory.appendingPathComponent("inference-active.txt") }
     private(set) var durableTrace: [String] = []
+    private var historyFile: URL { localDirectory.appendingPathComponent("inference-history.json") }
+    private(set) var inferenceHistory = LocalInferenceHistory()
+    private(set) var historyStorageError = false
+    private var activeInference: LocalInferenceRecord?
+    private var validationFile: URL { localDirectory.appendingPathComponent("validation-history.json") }
+    private(set) var validations: [LocalModelValidationRecord] = []
+    func saveValidation(_ report: LocalModelValidationRecord) {
+        validations.append(report)
+        if validations.count > 30 { validations.removeFirst(validations.count - 30) }
+        do { try JSONEncoder().encode(validations).write(to: validationFile, options: .atomic) }
+        catch { localEvent("Validation history storage failed") }
+    }
+    var inferenceRecords: [LocalInferenceRecord] { inferenceHistory.records }
+    var inferenceHistoryJSON: String { (try? inferenceHistory.export()).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    private func saveInferenceHistory() {
+        do { try inferenceHistory.export().write(to: historyFile, options: .atomic); historyStorageError = false }
+        catch { historyStorageError = true }
+    }
     private let snapshots = AppLogSnapshots()
     private let file: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("poki-log.txt")
     private let stamp: DateFormatter = {
@@ -33,6 +51,17 @@ final class AppLog {
         try? FileManager.default.createDirectory(at: localDirectory, withIntermediateDirectories: true)
         if let text = try? String(contentsOf: traceFile, encoding: .utf8) {
             durableTrace = Array(text.split(separator: "\n").map(String.init).suffix(limit))
+        }
+        if let data = try? Data(contentsOf: validationFile),
+           let decoded = try? JSONDecoder().decode([LocalModelValidationRecord].self, from: data) {
+            validations = Array(decoded.suffix(30))
+        }
+        if FileManager.default.fileExists(atPath: historyFile.path) {
+            do {
+                inferenceHistory = try LocalInferenceHistory.read(Data(contentsOf: historyFile))
+                inferenceHistory.recover()
+                saveInferenceHistory()
+            } catch { historyStorageError = true }
         }
         if let previous = try? String(contentsOf: checkpoint, encoding: .utf8) {
             localEvent("Previous inference interrupted: \(previous). Exit reason unknown (check iOS Analytics Data for JetsamEvent).")
@@ -70,13 +99,53 @@ final class AppLog {
         try? durableTrace.joined(separator: "\n").write(to: traceFile, atomically: true, encoding: .utf8)
     }
 
-    func inferenceStarted(model: String) {
-        let marker = "model=\(model) started=\(ISO8601DateFormatter().string(from: Date()))"
+    @discardableResult
+    func inferenceStarted(model: String, revision: String, route: String, headroom: UInt64, thermal: Int) -> UUID {
+        let record = LocalInferenceRecord(model: model, revision: revision,
+                                          build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown",
+                                          route: route, headroom: headroom, thermal: thermal)
+        activeInference = record
+        inferenceHistory.retain(record)
+        saveInferenceHistory()
+        let marker = "run=\(record.id.uuidString) model=\(model) started=\(ISO8601DateFormatter().string(from: Date()))"
         try? marker.write(to: checkpoint, atomically: true, encoding: .utf8)
         localEvent(marker)
+        return record.id
     }
 
-    func inferenceEnded() { try? FileManager.default.removeItem(at: checkpoint) }
+    func inferenceUpdate(_ id: UUID, stage: LocalInferenceRecord.Stage? = nil,
+                         headroom: UInt64? = nil, thermal: Int? = nil, peakMLXBytes: Int? = nil,
+                         firstOutputSeconds: Double? = nil, promptTokens: Int? = nil,
+                         generatedTokens: Int? = nil, prefillSeconds: Double? = nil,
+                         decodeSeconds: Double? = nil, tokensPerSecond: Double? = nil) {
+        guard var record = activeInference, record.id == id else { return }
+        if let stage { record.stage = stage }
+        if let headroom, let thermal { record.sample(headroom: headroom, thermal: thermal, peakMLXBytes: peakMLXBytes) }
+        if let firstOutputSeconds { record.firstOutputSeconds = firstOutputSeconds }
+        if let promptTokens { record.promptTokens = promptTokens }
+        if let generatedTokens { record.generatedTokens = generatedTokens }
+        if let prefillSeconds, prefillSeconds.isFinite { record.prefillSeconds = prefillSeconds }
+        if let decodeSeconds, decodeSeconds.isFinite { record.decodeSeconds = decodeSeconds }
+        if let tokensPerSecond, tokensPerSecond.isFinite { record.tokensPerSecond = tokensPerSecond }
+        activeInference = record
+        inferenceHistory.retain(record)
+        saveInferenceHistory()
+    }
+
+    func inferenceEnded(_ id: UUID, outcome: LocalInferenceRecord.Outcome, code: String? = nil) {
+        guard var record = activeInference, record.id == id else { return }
+        record.finish(outcome, code: code)
+        inferenceHistory.retain(record)
+        saveInferenceHistory()
+        activeInference = nil
+        try? FileManager.default.removeItem(at: checkpoint)
+    }
+
+    func clearInferenceHistory() {
+        inferenceHistory = LocalInferenceHistory()
+        if let activeInference { inferenceHistory.retain(activeInference) }
+        saveInferenceHistory()
+    }
 
     var traceLines: [String] {
         durableTrace

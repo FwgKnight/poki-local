@@ -7,6 +7,93 @@ import MLXLMCommon
 @testable import Poki
 
 final class LocalMLXChatTransportTests: XCTestCase {
+    func testExactValidationToolCandidate() {
+        let expected = ["name": "Calculator"]
+        XCTAssertTrue(LocalMLXChatTransport.exactToolCandidate(#"{"tool":"find_app","arguments":{"name":"Calculator"}}"#, name: "find_app", arguments: expected))
+        for invalid in [
+            #"{"reply":"find_app Calculator"}"#,
+            #"{"tool":"find_app","arguments":{"name":"Clock"}}"#,
+            #"{"tool":"find_app","arguments":{"name":"Calculator","extra":"value"}}"#,
+            #"{"tool":"look","arguments":{"name":"Calculator"}}"#,
+            #"{"tool":"find_app","arguments":{"name":true}}"#
+        ] {
+            XCTAssertFalse(LocalMLXChatTransport.exactToolCandidate(invalid, name: "find_app", arguments: expected))
+        }
+    }
+
+    func testLocalToolSchemaRejectsMissingOrWrongNestedFields() throws {
+        let schema: [String: Any] = [
+            "type": "object", "required": ["actions"], "additionalProperties": false,
+            "properties": ["actions": ["type": "array", "items": [
+                "type": "object", "required": ["x"], "additionalProperties": false,
+                "properties": ["x": ["type": "integer"], "enabled": ["type": "boolean"]]
+            ]]]
+        ]
+        let valid = #"{"tool":"do","arguments":{"actions":[{"x":3,"enabled":true}]}}"#
+        XCTAssertNoThrow(try LocalMLXChatTransport.response(valid, allowed: ["do"], model: "local", schemas: ["do": schema]))
+        for invalid in [
+            #"{"tool":"do","arguments":{}}"#,
+            #"{"tool":"do","arguments":{"actions":[{"x":true}]}}"#,
+            #"{"tool":"do","arguments":{"actions":[{"x":1.5}]}}"#,
+            #"{"tool":"do","arguments":{"actions":[{"x":1,"enabled":1}]}}"#,
+            #"{"tool":"do","arguments":{"actions":[{"y":1}]}}"#,
+            #"{"tool":"do","arguments":{"actions":[{"x":1,"extra":0}]}}"#
+        ] {
+            XCTAssertThrowsError(try LocalMLXChatTransport.response(invalid, allowed: ["do"], model: "local", schemas: ["do": schema]))
+        }
+    }
+
+    func testModelFileAuditRejectsStaleMarkerAndInvalidManifest() {
+        let files = ["config.json", "weights.safetensors"]
+        let sizes: [Int64] = [10, 20]
+        let good = LocalModelFileAudit.inspect(files: files, sizes: sizes, markerPresent: true) { $0 == files[0] ? 10 : 20 }
+        XCTAssertTrue(good.complete)
+        XCTAssertEqual(good.matchingBytes, 30)
+        XCTAssertFalse(LocalModelFileAudit.inspect(files: files, sizes: sizes, markerPresent: false) { $0 == files[0] ? 10 : 20 }.complete)
+        XCTAssertFalse(LocalModelFileAudit.inspect(files: files, sizes: sizes, markerPresent: true) { $0 == files[0] ? 10 : nil }.complete)
+        XCTAssertFalse(LocalModelFileAudit.inspect(files: files, sizes: sizes, markerPresent: true) { _ in 10 }.complete)
+        XCTAssertFalse(LocalModelFileAudit.inspect(files: ["../config"], sizes: [10], markerPresent: true) { _ in 10 }.complete)
+        XCTAssertFalse(LocalModelFileAudit.inspect(files: ["same", "same"], sizes: sizes, markerPresent: true) { _ in 10 }.complete)
+        XCTAssertFalse(LocalModelFileAudit.inspect(files: files, sizes: [Int64.max, 1], markerPresent: true) { _ in nil }.complete)
+    }
+
+    func testInferenceHistoryRoundTripAndInterruptedStage() throws {
+        let start = Date(timeIntervalSince1970: 100)
+        var history = LocalInferenceHistory()
+        var record = LocalInferenceRecord(model: "qwen35", revision: "pinned", build: "5", route: "text", headroom: 1000, thermal: 0, now: start)
+        record.stage = .preparingTemplate
+        record.sample(headroom: 500, thermal: 2, peakMLXBytes: 200)
+        record.sample(headroom: 800, thermal: 1, peakMLXBytes: 100)
+        history.retain(record)
+        history.retain(record)
+        XCTAssertEqual(history.records.count, 1)
+        var recovered = try LocalInferenceHistory.read(history.export())
+        recovered.recover(at: start.addingTimeInterval(3))
+        let result = try XCTUnwrap(recovered.records.first)
+        XCTAssertEqual(result.outcome, .interrupted)
+        XCTAssertEqual(result.stage, .preparingTemplate)
+        XCTAssertEqual(result.failureCode, "process_exit_unknown")
+        XCTAssertEqual(result.elapsedSeconds, 3)
+        XCTAssertEqual(result.minimumHeadroomBytes, 500)
+        XCTAssertEqual(result.peakMLXBytes, 200)
+        XCTAssertEqual(result.maximumThermalState, 2)
+    }
+
+    func testInferenceHistoryBoundedAndFinalOutcomeImmutable() {
+        var history = LocalInferenceHistory()
+        for i in 0...LocalInferenceHistory.limit {
+            var record = LocalInferenceRecord(model: "qwen3", revision: "pinned", build: "\(i)", route: "agent", headroom: 1000, thermal: 0)
+            record.stage = .loading
+            record.finish(.refused, code: "pressure")
+            record.finish(.succeeded)
+            history.retain(record)
+        }
+        XCTAssertEqual(history.records.count, LocalInferenceHistory.limit)
+        XCTAssertEqual(history.records.first?.build, "1")
+        XCTAssertEqual(history.records.last?.outcome, .refused)
+        XCTAssertEqual(history.records.last?.stage, .loading)
+    }
+
     func testLightweightRoutesAndOverrides() {
         for prompt in ["1+1", "What is 2 + 2?", "Hello", "Explain gravity", "/chat open Calculator"] {
             XCTAssertNotNil(LocalInferencePolicy.plainRequest(prompt), prompt)

@@ -2,6 +2,8 @@ import Foundation
 import Observation
 import UIKit
 import os
+import Metal
+import Darwin
 #if canImport(MLX)
 import MLX
 #endif
@@ -123,6 +125,24 @@ final class BacktapeModel {
     private var pressureAt: Date?
     private(set) var lastInferenceFailure: String?
     static var headroom: UInt64 { UInt64(os_proc_available_memory()) }
+    static var peakMLXBytes: Int? {
+        #if canImport(MLX)
+        return MLX.Memory.peakMemory
+        #else
+        return nil
+        #endif
+    }
+    static var deviceSummary: String {
+        var system = utsname()
+        uname(&system)
+        let machine = withUnsafeBytes(of: &system.machine) { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        let info = ProcessInfo.processInfo
+        let disk = freeBytes.map { "\($0 / 1_048_576) MiB" } ?? "unknown"
+        let gpu = MTLCreateSystemDefaultDevice()?.name ?? "unavailable"
+        return "\(machine), iOS \(UIDevice.current.systemVersion)\nCPU: \(info.activeProcessorCount)/\(info.processorCount) cores\nMetal: \(gpu)\nDisk available: \(disk)\nPhysical RAM: \(info.physicalMemory / 1_048_576) MiB"
+    }
     static var resources: String {
         var value = "headroom=\(headroom / 1_048_576) MiB total=\(ProcessInfo.processInfo.physicalMemory / 1_048_576) MiB thermal=\(ProcessInfo.processInfo.thermalState.rawValue)"
         #if canImport(MLX)
@@ -149,7 +169,7 @@ final class BacktapeModel {
         self.downloadFinished = downloadFinished
         let keptID = defaults.string(forKey: "history.summaryModel")
         self.choice = choice ?? Self.choices.first { $0.id == keptID } ?? Self.choices[0]
-        if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".complete").path) { state = .ready }
+        if fileAudit.complete { state = .ready }
         // A download the app was closed in the middle of: its whole files are still there.
         kept = state == .ready ? self.choice.bytes : wholeBytes()
         memoryWarningObserver = BacktapeMemoryWarningObserver { [weak self] in
@@ -170,6 +190,14 @@ final class BacktapeModel {
     }
 
     private var folder: URL { directory.appendingPathComponent(String(choice.revision.prefix(12)), isDirectory: true) }
+
+    var fileAudit: LocalModelFileAudit {
+        let manager = FileManager.default
+        return LocalModelFileAudit.inspect(files: choice.files, sizes: choice.sizes,
+                                           markerPresent: manager.fileExists(atPath: folder.appendingPathComponent(".complete").path)) { name in
+            (try? manager.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? NSNumber)?.int64Value
+        }
+    }
 
     // MARK: Download
 
@@ -222,13 +250,7 @@ final class BacktapeModel {
 
     /// The whole files of the picked model on the phone, in bytes.
     private func wholeBytes() -> Int64 {
-        let manager = FileManager.default
-        var sum: Int64 = 0
-        for (name, bytes) in zip(choice.files, choice.sizes) {
-            let size = (try? manager.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? NSNumber)?.int64Value
-            if size == bytes { sum += bytes }
-        }
-        return sum
+        return fileAudit.matchingBytes
     }
 
     private static var freeBytes: Int64? {
@@ -312,7 +334,8 @@ final class BacktapeModel {
             guard epoch == requested, choice == picked else { throw CancellationError() }
             state = .downloading(min(0.999, Double(done) / Double(total)))
         }
-        manager.createFile(atPath: folder.appendingPathComponent(".complete").path, contents: Data())
+        guard fileAudit.matchingFiles == picked.files.count else { throw URLError(.cannotParseResponse) }
+        try Data().write(to: folder.appendingPathComponent(".complete"), options: .atomic)
     }
 
     /// Commits one completed transfer only while its model generation still owns it.
@@ -332,33 +355,49 @@ final class BacktapeModel {
 
     /// Bounded smoke test of real weights, then a native-tool candidate, without dispatching it.
     /// This is not a certification of phone control. Results are keyed to the revision in the trace.
-    func validateLocalModel() async -> String {
-        guard ready, Self.supported else { return "Download a supported model first." }
+    func validateLocalModel(repetitions: Int = 1) async -> String {
+        guard ready, Self.supported, fileAudit.complete else { return "Download a complete supported model first." }
         let picked = choice
         let start = Date()
-        AppLog.shared.localEvent("Validation started: \(picked.id) revision=\(picked.revision)")
-        let answer = await respond(to: "What is 1 + 1? Reply with only the number.", instructions: "Answer with a single number.", maxTokens: 32, temperature: 0, trace: true)
-        guard !Task.isCancelled, picked == choice else { return "Validation stopped." }
-        guard answer?.trimmingCharacters(in: .whitespacesAndNewlines) == "2" else {
-            let reason = lastInferenceFailure ?? "Math response was not exactly 2."
-            AppLog.shared.localEvent("Validation: plain chat failed")
-            return "Plain chat failed: \(reason)"
+        let fixtures = [("1 + 1", "2"), ("2 + 3", "5"), ("7 - 3", "4"), ("3 × 2", "6"), ("8 ÷ 2", "4")]
+        let count = min(max(1, repetitions), fixtures.count)
+        var report = LocalModelValidationRecord(model: picked.id, revision: picked.revision,
+            build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown",
+            date: start, requestedChecks: count)
+        defer {
+            report.elapsedSeconds = Date().timeIntervalSince(start)
+            AppLog.shared.saveValidation(report)
         }
-        AppLog.shared.localEvent("Validation: plain chat passed, elapsed=\(Date().timeIntervalSince(start))s")
+        AppLog.shared.localEvent("Validation started: \(picked.id) revision=\(picked.revision) checks=\(count)")
+        for (prompt, expected) in fixtures.prefix(count) {
+            guard !Task.isCancelled, picked == choice else {
+                report.outcome = "cancelled"; return "Validation stopped."
+            }
+            let answer = await respond(to: "What is \(prompt)? Reply with only the number.", instructions: "Answer with a single number.", maxTokens: 32, temperature: 0, trace: true)
+            guard !Task.isCancelled, picked == choice else { report.outcome = "cancelled"; return "Validation stopped." }
+            guard answer?.trimmingCharacters(in: .whitespacesAndNewlines) == expected else {
+                report.outcome = "plain_chat_failed"
+                let reason = lastInferenceFailure ?? "Math response did not match the expected number."
+                AppLog.shared.localEvent("Validation: plain chat failed at check \(report.passedChecks + 1)")
+                return "Plain chat failed after \(report.passedChecks)/\(count) passes: \(reason)"
+            }
+            report.passedChecks += 1
+            AppLog.shared.localEvent("Validation: plain chat \(report.passedChecks)/\(count) passed")
+        }
         let properties: [String: any Sendable] = ["name": ["type": "string"]]
-        let parameters: [String: any Sendable] = ["type": "object", "properties": properties, "required": ["name"]]
+        let parameters: [String: any Sendable] = ["type": "object", "properties": properties, "required": ["name"], "additionalProperties": false]
         let function: [String: any Sendable] = ["name": "find_app", "description": "Find an app by name", "parameters": parameters]
         let schema: [[String: any Sendable]] = [["type": "function", "function": function]]
         let call = await respond(to: "Find the Calculator app using find_app.", instructions: "Call find_app with name Calculator. Return only the tool call, or JSON {\"tool\":\"find_app\",\"arguments\":{\"name\":\"Calculator\"}}.", maxTokens: 128, temperature: 0, trace: true, nativeTools: schema)
-        guard !Task.isCancelled, picked == choice else { return "Validation stopped." }
-        guard let call, let bytes = try? LocalMLXChatTransport.response(call, allowed: ["find_app"], model: picked.id),
-              String(decoding: bytes, as: UTF8.self).contains("Calculator"),
-              String(decoding: bytes, as: UTF8.self).contains("tool_calls") else {
+        guard !Task.isCancelled, picked == choice else { report.outcome = "cancelled"; return "Validation stopped." }
+        guard let call, LocalMLXChatTransport.exactToolCandidate(call, name: "find_app", arguments: ["name": "Calculator"]) else {
+            report.toolCheck = "failed"; report.outcome = "tool_format_failed"
             AppLog.shared.localEvent("Validation: structured call failed; no action dispatched")
-            return "Chat passed; tool-call format failed. No action dispatched."
+            return "Chat passed \(count)/\(count); exact tool-call format failed. No action dispatched."
         }
+        report.toolCheck = "passed"; report.outcome = "passed"
         AppLog.shared.localEvent("Validation: chat and structured call passed; no action dispatched")
-        return "Chat and tool-call format passed. No phone action executed."
+        return "Chat \(count)/\(count) and tool-call format passed. No phone action executed."
     }
 
 
@@ -404,18 +443,36 @@ final class BacktapeModel {
         }
         guard !Task.isCancelled else { return nil }
         let revision = choice.revision, asked = epoch
+        let runID = AppLog.shared.inferenceStarted(model: choice.id, revision: revision,
+                                                   route: nativeTools == nil ? "text" : "agent",
+                                                   headroom: Self.headroom, thermal: ProcessInfo.processInfo.thermalState.rawValue)
+        var outcome: LocalInferenceRecord.Outcome = .failed
+        var failureCode: String? = "unknown"
+        defer {
+            AppLog.shared.inferenceUpdate(runID, headroom: Self.headroom,
+                                          thermal: ProcessInfo.processInfo.thermalState.rawValue,
+                                          peakMLXBytes: Self.peakMLXBytes)
+            AppLog.shared.inferenceEnded(runID, outcome: outcome, code: failureCode)
+        }
+        guard fileAudit.complete else {
+            lastInferenceFailure = "Downloaded model files are missing or incomplete. Re-download locally."
+            outcome = .refused; failureCode = "incomplete_model"
+            release(); state = .missing; kept = wholeBytes()
+            return nil
+        }
         if let pressureAt, Date().timeIntervalSince(pressureAt) < 15 {
             lastInferenceFailure = "Memory pressure is still recent. Wait a few seconds and retry locally."
+            outcome = .refused; failureCode = "pressure_cooldown"
             return nil
         }
         guard ProcessInfo.processInfo.thermalState != .critical,
               LocalInferencePolicy.canLoad(headroom: Self.headroom, weightBytes: choice.bytes, alreadyLoaded: loaded?.revision == revision) else {
             lastInferenceFailure = "Not enough safe memory headroom, or the phone is too hot. No cloud fallback."
             AppLog.shared.localEvent("MLX: preflight refused; \(Self.resources)")
+            outcome = .refused; failureCode = "memory_or_thermal_preflight"
             release()
             return nil
         }
-        AppLog.shared.inferenceStarted(model: choice.id)
         AppLog.shared.localEvent("MLX: preflight passed; \(Self.resources)")
         // Release between runs: the next run only starts after this one drains.
         #if canImport(MLX)
@@ -430,7 +487,6 @@ final class BacktapeModel {
             MLX.Memory.clearCache()
             MLX.Memory.cacheLimit = oldCacheLimit
             #endif
-            AppLog.shared.inferenceEnded()
         }
         let started = Date()
         let monitor = Task { @MainActor in
@@ -443,9 +499,15 @@ final class BacktapeModel {
                 minimum = min(minimum, available)
                 samples += 1
                 if samples.isMultiple(of: 5) {
+                    AppLog.shared.inferenceUpdate(runID, headroom: minimum,
+                                                  thermal: ProcessInfo.processInfo.thermalState.rawValue,
+                                                  peakMLXBytes: Self.peakMLXBytes)
                     AppLog.shared.localEvent("MLX: elapsed=\(Int(Date().timeIntervalSince(started)))s minHeadroom=\(minimum / 1_048_576) MiB; \(Self.resources)")
                 }
                 if available < LocalInferencePolicy.minimumHeadroom || ProcessInfo.processInfo.thermalState == .critical {
+                    AppLog.shared.inferenceUpdate(runID, headroom: available,
+                                                  thermal: ProcessInfo.processInfo.thermalState.rawValue,
+                                                  peakMLXBytes: Self.peakMLXBytes)
                     self.lastInferenceFailure = "Inference stopped before exhausting memory or overheating. Try a shorter prompt."
                     self.pressureAt = Date()
                     AppLog.shared.localEvent("MLX: safety cancellation; \(Self.resources)")
@@ -462,21 +524,27 @@ final class BacktapeModel {
                 if trace { AppLog.shared.trace("MLX: using loaded weights") }
             } else {
                 loaded = nil
+                AppLog.shared.inferenceUpdate(runID, stage: .loading)
                 AppLog.shared.localEvent("MLX: loading weights; \(Self.resources)")
                 model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader())
                 // Switched or removed while it loaded: these weights are not the picked model's.
                 try Task.checkCancellation()
-                guard epoch == asked, choice.revision == revision, ready else { return nil }
+                guard epoch == asked, choice.revision == revision, ready else {
+                    outcome = .cancelled; failureCode = "model_changed"; return nil
+                }
                 loaded = (revision, model)
                 AppLog.shared.localEvent("MLX: weights loaded; \(Self.resources)")
             }
+            AppLog.shared.inferenceUpdate(runID, stage: .weightsLoaded, headroom: Self.headroom,
+                                          thermal: ProcessInfo.processInfo.thermalState.rawValue, peakMLXBytes: Self.peakMLXBytes)
             guard Self.headroom >= LocalInferencePolicy.minimumHeadroom else {
                 lastInferenceFailure = "Memory headroom fell below the safety reserve after loading."
                 AppLog.shared.localEvent("MLX: post-load refusal; \(Self.resources)")
-                return nil
+                outcome = .refused; failureCode = "post_load_headroom"; return nil
             }
             // The words come as they are written, so a cancelled run ends at the next one: ending the
             // stream stops the model.
+            AppLog.shared.inferenceUpdate(runID, stage: .preparingTemplate)
             AppLog.shared.localEvent("MLX: generation started; \(Self.resources)")
             let generation = Task.detached(priority: .utility) { () throws -> String in
                 let session = ChatSession(
@@ -498,7 +566,11 @@ final class BacktapeModel {
                         try Task.checkCancellation()
                         if first, item.chunk != nil || item.toolCall != nil || item.rejectedToolCall != nil {
                             first = false
-                            await MainActor.run { AppLog.shared.localEvent("MLX: first output, elapsed=\(Date().timeIntervalSince(generationStart))s") }
+                            let elapsed = Date().timeIntervalSince(generationStart)
+                            await MainActor.run {
+                                AppLog.shared.inferenceUpdate(runID, stage: .firstOutput, firstOutputSeconds: elapsed)
+                                AppLog.shared.localEvent("MLX: first output, elapsed=\(elapsed)s")
+                            }
                         }
                         switch item {
                         case .chunk(let piece):
@@ -515,6 +587,10 @@ final class BacktapeModel {
                             if trace { await MainActor.run { AppLog.shared.trace("MLX: rejected native tool-call event") } }
                         case .info(let info):
                             await MainActor.run {
+                                AppLog.shared.inferenceUpdate(runID, stage: .decoding,
+                                    promptTokens: info.totalPromptTokenCount, generatedTokens: info.generationTokenCount,
+                                    prefillSeconds: info.promptTime, decodeSeconds: info.generateTime,
+                                    tokensPerSecond: info.tokensPerSecond)
                                 AppLog.shared.localEvent("MLX: promptTokens=\(info.totalPromptTokenCount) generatedTokens=\(info.generationTokenCount) prefillSeconds=\(info.promptTime) generationSeconds=\(info.generateTime) tokensPerSecond=\(info.tokensPerSecond) stop=\(info.stopReason)")
                             }
                         }
@@ -523,9 +599,14 @@ final class BacktapeModel {
                 } catch {
                     // The API's stream termination cancels its producer asynchronously. Wait for
                     // the pinned MLX session's exclusive cache lock before admitting another run.
+                    await MainActor.run { AppLog.shared.localEvent("MLX: draining failed or cancelled generation") }
                     await session.synchronize()
                     await session.clear()
                     throw error
+                }
+                await MainActor.run {
+                    AppLog.shared.inferenceUpdate(runID, stage: .draining, headroom: Self.headroom,
+                        thermal: ProcessInfo.processInfo.thermalState.rawValue, peakMLXBytes: Self.peakMLXBytes)
                 }
                 await session.synchronize()
                 await session.clear()
@@ -540,16 +621,19 @@ final class BacktapeModel {
             let answer = try await withTaskCancellationHandler { try await generation.value } onCancel: { generation.cancel() }
             AppLog.shared.localEvent("MLX: generation ended, \(answer.utf8.count) output bytes; \(Self.resources)")
             // The native path already stripped only a leading, complete thinking block.
-            if nativeTools != nil { return answer }
-            // Qwen3 can still open with its thinking block.
-            return LocalInferencePolicy.visibleReply(answer)
+            let visible = nativeTools != nil ? answer : LocalInferencePolicy.visibleReply(answer)
+            outcome = visible.isEmpty ? .emptyOutput : .succeeded
+            failureCode = visible.isEmpty ? "empty_visible_output" : nil
+            return visible
         } catch is CancellationError {
+            outcome = .cancelled; failureCode = lastInferenceFailure == nil ? "caller_cancelled" : "resource_cancelled"
             AppLog.shared.localEvent("MLX: generation cancelled; \(Self.resources)")
             return nil
         } catch {
+            failureCode = error is LocalInputLimit ? "input_token_limit" : "inference_error"
             lastInferenceFailure = error is LocalInputLimit ? "Local token budget exceeded. Start a smaller task or new chat." : "Local inference failed (\(String(reflecting: type(of: error))))."
             AppLog.shared.localEvent("MLX: inference error (\(String(reflecting: type(of: error)))); \(Self.resources)")
-            AppLog.shared.add("history", "summary model failed: \(error.localizedDescription)")
+            AppLog.shared.add("history", "summary model failed: \(String(reflecting: type(of: error)))")
             return nil
         }
         #else

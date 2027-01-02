@@ -33,6 +33,7 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('model.respond(', body)
         callsite = chat.index('await runLightweightLocalChat(')
         self.assertLess(callsite, chat.index('await began(', callsite))
+        self.assertLess(chat.index('Local route refused unsupported image attachment'), callsite)
 
     def test_local_transport_and_tool_allowlist(self):
         transport = (APP / 'Chat/LocalMLXChatTransport.swift').read_text()
@@ -58,6 +59,24 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('atomically: true', log)
         self.assertIn('Exit reason unknown', log)
         self.assertIn('StepLabels.withoutTypedText(message)', log)
+
+    def test_structured_inference_history_and_file_validation(self):
+        log = (APP / 'Runtime/AppLog.swift').read_text()
+        model = (APP / 'History/BacktapeModel.swift').read_text()
+        diagnostics = (APP / 'Runtime/LocalInferenceDiagnostics.swift').read_text()
+        for expected in ('inference-history.json', 'validation-history.json', 'inferenceHistory.recover()', 'options: .atomic'):
+            self.assertIn(expected, log)
+        for expected in ('static let limit = 100', 'process_exit_unknown', 'addingReportingOverflow'):
+            self.assertIn(expected, diagnostics)
+        self.assertIn('guard fileAudit.complete else', model)
+        self.assertIn('exactToolCandidate(call', model)
+        self.assertIn('inferenceUpdate(runID, stage: .preparingTemplate)', model)
+
+    def test_local_tool_schema_check_precedes_dispatch(self):
+        transport = (APP / 'Chat/LocalMLXChatTransport.swift').read_text()
+        self.assertIn('CFBooleanGetTypeID()', transport)
+        self.assertLess(transport.index('!argumentsMatch(args, schema: schema)'), transport.index('delta = ["role": "assistant", "tool_calls"'))
+        self.assertIn('schemas: schemas)', transport)
 
     def test_swift_regression_suite_in_approved_workflow(self):
         suite = (ROOT / 'native/ios-app/PokiTests/LocalMLXChatTransportTests.swift').read_text()

@@ -9,7 +9,6 @@ concurrency:
 jobs:
   regression-and-candidate:
     runs-on: xcode-27
-    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned stable Xcode
@@ -23,7 +22,6 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
       - name: Memory persistence and normalization tests
-        timeout-minutes: 20
         run: |
           set -euo pipefail
           mkdir -p build
@@ -37,7 +35,6 @@ jobs:
           key: poki-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: poki-cargo-${{ runner.os }}-${{ runner.arch }}-
       - name: Build simulator launcher and generate project
-        timeout-minutes: 25
         run: |
           set -euo pipefail
           native/launcher/fetch-idevice.sh
@@ -48,7 +45,6 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec native/ios-app/project.yml
       - name: Fork-specific regression tests
-        timeout-minutes: 120
         run: |
           set -euo pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; phones=[x for r,v in d.items() if r.endswith(".iOS-27-2") for x in v if x["name"].startswith("iPhone")]; assert phones, "Expected iOS 27.2 simulator unavailable"; print(next((x["udid"] for x in phones if "Pro Max" in x["name"]), phones[0]["udid"]))')
@@ -65,7 +61,7 @@ jobs:
           import re
           from pathlib import Path
           log = Path('build/fork-tests.log').read_text(errors='replace')
-          for suite, expected in {'LocalMLXChatTransportTests':18, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5}.items():
+          for suite, expected in {'LocalMLXChatTransportTests':22, 'AppRoutinePolicyTests':7, 'ModelUsesTests':12, 'InstalledAppFreshnessTests':5}.items():
               passed = set(re.findall(r"Test Case '-\[[^\]]*\b" + suite + r" (test\w+)\]' passed", log))
               if len(passed) < expected:
                   raise SystemExit(f'{suite}: only {len(passed)}/{expected} required tests reported passing')
@@ -83,7 +79,6 @@ jobs:
             build/memory-tests.log
           retention-days: 7
       - name: Build unsigned external IPA using upstream pinned toolchain
-        timeout-minutes: 150
         uses: ./.github/actions/build-ipa
         with:
           version: '0.5.7'

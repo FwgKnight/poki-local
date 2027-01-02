@@ -96,7 +96,7 @@ struct ComposerTaskSettings: View {
         } header: {
             Text("Diagnostics").settingsHeader()
         } footer: {
-            Text("Log model progress, tool calls and errors on this iPhone. No prompts, raw reasoning, typed text or screenshots are included in this trace.").settingsFooter()
+            Text("Critical local inference events are always recorded. Debug mode adds detailed task and tool events. No prompts, raw reasoning, typed text or screenshots are included in this trace.").settingsFooter()
         }
     }
 
@@ -321,10 +321,29 @@ extension ApprovalClassifier.Mode {
 private struct ChatTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var log = AppLog.shared
+    @State private var validation: Task<Void, Never>?
+    @State private var validationResult = "Not tested this session"
 
     var body: some View {
         NavigationStack {
             List {
+                Section("Local inference") {
+                    Text(BacktapeModel.resources).font(.caption.monospaced())
+                    Text("Model: \(BacktapeModel.shared.choice.name)")
+                    Text(validationResult).foregroundStyle(.secondary)
+                    if validation != nil {
+                        Button("Cancel validation", role: .cancel) { validation?.cancel() }
+                    } else {
+                        Button("Validate downloaded model") {
+                            validationResult = "Testing locally…"
+                            validation = Task { @MainActor in
+                                validationResult = await BacktapeModel.shared.validateLocalModel()
+                                validation = nil
+                            }
+                        }.disabled(!BacktapeModel.shared.ready)
+                    }
+                    Text("Use /chat for lightweight conversation or /act for phone tasks. Validation tests chat and tool-call format without executing a tool.").font(.caption)
+                }
                 Section {
                     if log.traceLines.isEmpty {
                         Text("No events yet. Enable Debug mode, then send a task.")
@@ -339,6 +358,7 @@ private struct ChatTraceView: View {
                     Text("If Poki closed unexpectedly, the last saved event may identify the stage where it stopped. An unfinished task does not prove a crash.")
                 }
             }
+            .onDisappear { validation?.cancel() }
             .navigationTitle("Chat diagnostics")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 import UIKit
+import os
+#if canImport(MLX)
+import MLX
+#endif
 #if canImport(MLXLLM)
 import MLXLLM
 import MLXLMCommon
@@ -115,6 +119,17 @@ final class BacktapeModel {
     @ObservationIgnored private var memoryWarningObserver: BacktapeMemoryWarningObserver?
     private var job: Task<Void, Never>?
     private var last: Task<String?, Never>?
+    private var activeRun: Task<String?, Never>?
+    private var pressureAt: Date?
+    private(set) var lastInferenceFailure: String?
+    static var headroom: UInt64 { UInt64(os_proc_available_memory()) }
+    static var resources: String {
+        var value = "headroom=\(headroom / 1_048_576) MiB total=\(ProcessInfo.processInfo.physicalMemory / 1_048_576) MiB thermal=\(ProcessInfo.processInfo.thermalState.rawValue)"
+        #if canImport(MLX)
+        value += " mlxActive=\(MLX.Memory.activeMemory / 1_048_576) MiB mlxCache=\(MLX.Memory.cacheMemory / 1_048_576) MiB mlxPeak=\(MLX.Memory.peakMemory / 1_048_576) MiB"
+        #endif
+        return value
+    }
     /// Counts every switch and removal of the model. An answer asked under an earlier count is stale
     /// and is dropped.
     private var epoch = 0
@@ -139,7 +154,9 @@ final class BacktapeModel {
         kept = state == .ready ? self.choice.bytes : wholeBytes()
         memoryWarningObserver = BacktapeMemoryWarningObserver { [weak self] in
             Task { @MainActor in
-                AppLog.shared.trace("iOS memory warning: releasing cached MLX weights")
+                AppLog.shared.localEvent("iOS memory warning: cancel active inference and release after drain; \(Self.resources)")
+                self?.pressureAt = Date()
+                self?.lastInferenceFailure = "iOS reported memory pressure. Inference stopped locally; try again after memory recovers."
                 self?.release()
             }
         }
@@ -313,8 +330,41 @@ final class BacktapeModel {
 
     // MARK: Writing
 
+    /// Bounded smoke test of real weights, then a native-tool candidate, without dispatching it.
+    /// This is not a certification of phone control. Results are keyed to the revision in the trace.
+    func validateLocalModel() async -> String {
+        guard ready, Self.supported else { return "Download a supported model first." }
+        let picked = choice
+        let start = Date()
+        AppLog.shared.localEvent("Validation started: \(picked.id) revision=\(picked.revision)")
+        let answer = await respond(to: "What is 1 + 1? Reply with only the number.", instructions: "Answer with a single number.", maxTokens: 32, temperature: 0, trace: true)
+        guard !Task.isCancelled, picked == choice else { return "Validation stopped." }
+        guard answer?.trimmingCharacters(in: .whitespacesAndNewlines) == "2" else {
+            let reason = lastInferenceFailure ?? "Math response was not exactly 2."
+            AppLog.shared.localEvent("Validation: plain chat failed")
+            return "Plain chat failed: \(reason)"
+        }
+        AppLog.shared.localEvent("Validation: plain chat passed, elapsed=\(Date().timeIntervalSince(start))s")
+        let properties: [String: any Sendable] = ["name": ["type": "string"]]
+        let parameters: [String: any Sendable] = ["type": "object", "properties": properties, "required": ["name"]]
+        let function: [String: any Sendable] = ["name": "find_app", "description": "Find an app by name", "parameters": parameters]
+        let schema: [[String: any Sendable]] = [["type": "function", "function": function]]
+        let call = await respond(to: "Find the Calculator app using find_app.", instructions: "Call find_app with name Calculator. Return only the tool call, or JSON {\"tool\":\"find_app\",\"arguments\":{\"name\":\"Calculator\"}}.", maxTokens: 128, temperature: 0, trace: true, nativeTools: schema)
+        guard !Task.isCancelled, picked == choice else { return "Validation stopped." }
+        guard let call, let bytes = try? LocalMLXChatTransport.response(call, allowed: ["find_app"], model: picked.id),
+              String(decoding: bytes, as: UTF8.self).contains("Calculator"),
+              String(decoding: bytes, as: UTF8.self).contains("tool_calls") else {
+            AppLog.shared.localEvent("Validation: structured call failed; no action dispatched")
+            return "Chat passed; tool-call format failed. No action dispatched."
+        }
+        AppLog.shared.localEvent("Validation: chat and structured call passed; no action dispatched")
+        return "Chat and tool-call format passed. No phone action executed."
+    }
+
+
     /// Frees the weights. They load again with the next note.
     func release() {
+        activeRun?.cancel()
         #if canImport(MLXLLM)
         loaded = nil
         #endif
@@ -324,7 +374,7 @@ final class BacktapeModel {
     /// model that was picked when it was asked: after a switch or a removal it is dropped. When the
     /// caller stops waiting (a decision's deadline cancels its task), the run is stopped too, so the
     /// next one does not wait behind an answer nobody reads.
-    func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3, trace: Bool = false, nativeTools: [[String: any Sendable]]? = nil) async -> String? {
+    func respond(to text: String, instructions: String, maxTokens: Int = 240, temperature: Float = 0.3, trace: Bool = false, nativeTools: [[String: any Sendable]]? = nil, onText: (@MainActor @Sendable (String) -> Void)? = nil) async -> String? {
         if trace { AppLog.shared.trace("MLX: waiting for model queue") }
         let previous = last
         let asked = epoch
@@ -332,7 +382,12 @@ final class BacktapeModel {
             _ = await previous?.value
             guard !Task.isCancelled, let self, self.epoch == asked else { return nil }
             if trace { AppLog.shared.trace("MLX: queue acquired") }
-            let answer = await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature, trace: trace, nativeTools: nativeTools)
+            let active = Task { @MainActor in
+                await self.run(text, instructions: instructions, maxTokens: maxTokens, temperature: temperature, trace: trace, nativeTools: nativeTools, onText: onText)
+            }
+            self.activeRun = active
+            let answer = await withTaskCancellationHandler { await active.value } onCancel: { active.cancel() }
+            self.activeRun = nil
             guard !Task.isCancelled, self.epoch == asked else { return nil }
             return answer
         }
@@ -340,13 +395,66 @@ final class BacktapeModel {
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
-    private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float, trace: Bool, nativeTools: [[String: any Sendable]]?) async -> String? {
+    private func run(_ text: String, instructions: String, maxTokens: Int, temperature: Float, trace: Bool, nativeTools: [[String: any Sendable]]?, onText: (@MainActor @Sendable (String) -> Void)?) async -> String? {
         #if canImport(MLXLLM)
+        lastInferenceFailure = nil
         guard ready, Self.supported else {
             if trace { AppLog.shared.trace("MLX: weights unavailable or hardware unsupported") }
             return nil
         }
+        guard !Task.isCancelled else { return nil }
         let revision = choice.revision, asked = epoch
+        if let pressureAt, Date().timeIntervalSince(pressureAt) < 15 {
+            lastInferenceFailure = "Memory pressure is still recent. Wait a few seconds and retry locally."
+            return nil
+        }
+        guard ProcessInfo.processInfo.thermalState != .critical,
+              LocalInferencePolicy.canLoad(headroom: Self.headroom, weightBytes: choice.bytes, alreadyLoaded: loaded?.revision == revision) else {
+            lastInferenceFailure = "Not enough safe memory headroom, or the phone is too hot. No cloud fallback."
+            AppLog.shared.localEvent("MLX: preflight refused; \(Self.resources)")
+            release()
+            return nil
+        }
+        AppLog.shared.inferenceStarted(model: choice.id)
+        AppLog.shared.localEvent("MLX: preflight passed; \(Self.resources)")
+        // Release between runs: the next run only starts after this one drains.
+        #if canImport(MLX)
+        let oldCacheLimit = MLX.Memory.cacheLimit
+        MLX.Memory.cacheLimit = 64 * 1_048_576
+        MLX.Memory.clearCache()
+        MLX.Memory.peakMemory = 0
+        #endif
+        defer {
+            loaded = nil
+            #if canImport(MLX)
+            MLX.Memory.clearCache()
+            MLX.Memory.cacheLimit = oldCacheLimit
+            #endif
+            AppLog.shared.inferenceEnded()
+        }
+        let started = Date()
+        let monitor = Task { @MainActor in
+            var samples = 0
+            var minimum = Self.headroom
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard !Task.isCancelled else { return }
+                let available = Self.headroom
+                minimum = min(minimum, available)
+                samples += 1
+                if samples.isMultiple(of: 5) {
+                    AppLog.shared.localEvent("MLX: elapsed=\(Int(Date().timeIntervalSince(started)))s minHeadroom=\(minimum / 1_048_576) MiB; \(Self.resources)")
+                }
+                if available < LocalInferencePolicy.minimumHeadroom || ProcessInfo.processInfo.thermalState == .critical {
+                    self.lastInferenceFailure = "Inference stopped before exhausting memory or overheating. Try a shorter prompt."
+                    self.pressureAt = Date()
+                    AppLog.shared.localEvent("MLX: safety cancellation; \(Self.resources)")
+                    self.activeRun?.cancel()
+                    return
+                }
+            }
+        }
+        defer { monitor.cancel() }
         do {
             let model: ModelContainer
             if let loaded, loaded.revision == revision {
@@ -354,74 +462,93 @@ final class BacktapeModel {
                 if trace { AppLog.shared.trace("MLX: using loaded weights") }
             } else {
                 loaded = nil
-                if trace { AppLog.shared.trace("MLX: loading weights") }
+                AppLog.shared.localEvent("MLX: loading weights; \(Self.resources)")
                 model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader())
                 // Switched or removed while it loaded: these weights are not the picked model's.
+                try Task.checkCancellation()
                 guard epoch == asked, choice.revision == revision, ready else { return nil }
                 loaded = (revision, model)
-                if trace { AppLog.shared.trace("MLX: weights loaded") }
+                AppLog.shared.localEvent("MLX: weights loaded; \(Self.resources)")
+            }
+            guard Self.headroom >= LocalInferencePolicy.minimumHeadroom else {
+                lastInferenceFailure = "Memory headroom fell below the safety reserve after loading."
+                AppLog.shared.localEvent("MLX: post-load refusal; \(Self.resources)")
+                return nil
             }
             // The words come as they are written, so a cancelled run ends at the next one: ending the
             // stream stops the model.
-            if trace { AppLog.shared.trace("MLX: generation started") }
+            AppLog.shared.localEvent("MLX: generation started; \(Self.resources)")
             let generation = Task.detached(priority: .utility) { () throws -> String in
                 let session = ChatSession(
                     model,
                     instructions: instructions,
-                    generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: temperature),
+                    generateParameters: GenerateParameters(maxTokens: min(maxTokens, LocalInferencePolicy.maximumOutputTokens), temperature: temperature, prefill: .init(stepSize: 128)),
                     additionalContext: ["enable_thinking": false],
                     tools: nativeTools
                 )
                 var words = ""
                 var first = true
-                if let _ = nativeTools {
-                    var calls: [String] = []
-                    var rejected = false
+                var lastUpdate = Date.distantPast
+                let generationStart = Date()
+                var calls: [String] = []
+                var rejected = false
+                do {
+                    try Task.checkCancellation()
                     for try await item in session.streamDetails(to: text) {
                         try Task.checkCancellation()
                         if first, item.chunk != nil || item.toolCall != nil || item.rejectedToolCall != nil {
                             first = false
-                            if trace { await MainActor.run { AppLog.shared.trace("MLX: first structured output received") } }
+                            await MainActor.run { AppLog.shared.localEvent("MLX: first output, elapsed=\(Date().timeIntervalSince(generationStart))s") }
                         }
                         switch item {
                         case .chunk(let piece):
                             words += piece
+                            if nativeTools == nil, let onText, Date().timeIntervalSince(lastUpdate) >= 0.25 {
+                                lastUpdate = Date()
+                                await onText(LocalInferencePolicy.visibleReply(words))
+                            }
                         case .toolCall(let call):
                             calls.append(String(decoding: try JSONEncoder().encode(call.function), as: UTF8.self))
                             if trace { await MainActor.run { AppLog.shared.trace("MLX: native tool-call event received") } }
                         case .rejectedToolCall:
                             rejected = true
                             if trace { await MainActor.run { AppLog.shared.trace("MLX: rejected native tool-call event") } }
-                        case .info:
-                            break
+                        case .info(let info):
+                            await MainActor.run {
+                                AppLog.shared.localEvent("MLX: promptTokens=\(info.totalPromptTokenCount) generatedTokens=\(info.generationTokenCount) prefillSeconds=\(info.promptTime) generationSeconds=\(info.generateTime) tokensPerSecond=\(info.tokensPerSecond) stop=\(info.stopReason)")
+                            }
                         }
                     }
                     try Task.checkCancellation()
+                } catch {
+                    // The API's stream termination cancels its producer asynchronously. Wait for
+                    // the pinned MLX session's exclusive cache lock before admitting another run.
+                    await session.synchronize()
+                    await session.clear()
+                    throw error
+                }
+                await session.synchronize()
+                await session.clear()
+                try Task.checkCancellation()
+                if nativeTools != nil {
                     return LocalMLXChatTransport.combineNativeOutput(text: words, calls: calls, rejected: rejected)
                 }
-                for try await piece in session.streamResponse(to: text) {
-                    try Task.checkCancellation()
-                    if first {
-                        first = false
-                        if trace { await MainActor.run { AppLog.shared.trace("MLX: first output received") } }
-                    }
-                    words += piece
-                }
-                try Task.checkCancellation()
+                // A plain conversation has no executor, even if the model emits a tool-shaped event.
+                guard calls.isEmpty, !rejected else { return "" }
                 return words
             }
             let answer = try await withTaskCancellationHandler { try await generation.value } onCancel: { generation.cancel() }
-            if trace { AppLog.shared.trace("MLX: generation ended, \(answer.utf8.count) output bytes") }
+            AppLog.shared.localEvent("MLX: generation ended, \(answer.utf8.count) output bytes; \(Self.resources)")
             // The native path already stripped only a leading, complete thinking block.
             if nativeTools != nil { return answer }
             // Qwen3 can still open with its thinking block.
-            if let end = answer.range(of: "</think>") { return String(answer[end.upperBound...]) }
-            return answer
+            return LocalInferencePolicy.visibleReply(answer)
         } catch is CancellationError {
-            if trace { AppLog.shared.trace("MLX: generation cancelled") }
+            AppLog.shared.localEvent("MLX: generation cancelled; \(Self.resources)")
             return nil
         } catch {
-            if trace { AppLog.shared.trace("MLX: inference error (\(String(reflecting: type(of: error))))") }
+            lastInferenceFailure = error is LocalInputLimit ? "Local token budget exceeded. Start a smaller task or new chat." : "Local inference failed (\(String(reflecting: type(of: error))))."
+            AppLog.shared.localEvent("MLX: inference error (\(String(reflecting: type(of: error)))); \(Self.resources)")
             AppLog.shared.add("history", "summary model failed: \(error.localizedDescription)")
             return nil
         }
@@ -470,6 +597,8 @@ struct BacktapeTokenizerLoader: MLXLMCommon.TokenizerLoader {
     }
 }
 
+struct LocalInputLimit: Error {}
+
 struct BacktapeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
     private let upstream: any Tokenizers.Tokenizer
 
@@ -503,7 +632,11 @@ struct BacktapeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
         additionalContext: [String: any Sendable]?
     ) throws -> [Int] {
         do {
-            return try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+            let tokens = try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+            let count = tokens.count
+            Task { @MainActor in AppLog.shared.localEvent("MLX: templated input=\(count) tokens (limit \(LocalInferencePolicy.maximumInputTokens))") }
+            guard count <= LocalInferencePolicy.maximumInputTokens else { throw LocalInputLimit() }
+            return tokens
         } catch Tokenizers.TokenizerError.missingChatTemplate {
             throw MLXLMCommon.TokenizerError.missingChatTemplate
         }

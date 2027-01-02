@@ -5,7 +5,7 @@ permissions:
   contents: read
 concurrency:
   group: poki-local-tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   upstream-regression:
     if: github.ref_name == 'local-chat'
@@ -16,7 +16,6 @@ jobs:
       ref: ${{ github.sha }}
   fork-unit-tests:
     runs-on: xcode-27
-    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Build simulator launcher and generate project
@@ -49,7 +48,6 @@ jobs:
           path: build/fork-tests.log
   memory-core-tests:
     runs-on: macos-latest
-    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Memory persistence and normalization tests

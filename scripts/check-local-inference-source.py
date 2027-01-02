@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Offline structural checks; not a substitute for Swift compilation or iPhone tests."""
+from pathlib import Path
+import re
+import subprocess
+import unittest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / 'native/ios-app/Poki'
+
+class LocalSourceChecks(unittest.TestCase):
+    def test_manual_workflows_have_no_custom_timeouts(self):
+        for path in (ROOT / '.github/workflows').glob('poki-local-*.yml'):
+            with self.subTest(path=path.name):
+                workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+                self.assertEqual(set(workflow['on']), {'workflow_dispatch'})
+                self.assertEqual(workflow['concurrency']['cancel-in-progress'], 'false')
+                for job in workflow['jobs'].values():
+                    self.assertNotIn('timeout-minutes', job)
+                    for step in job.get('steps', []):
+                        self.assertNotIn('timeout-minutes', step)
+                        if 'run' in step:
+                            subprocess.run(['bash', '-n'], input=step['run'], text=True, check=True)
+
+    def test_lightweight_path_has_no_device_or_agent_dispatch(self):
+        chat = (APP / 'Chat/ChatModel.swift').read_text()
+        start = chat.index('private func runLightweightLocalChat(')
+        end = chat.index('private func runModel(', start)
+        body = chat[start:end]
+        for forbidden in ['app.chatTaskBegan', 'modelLoop(', 'ConnectorTools', 'ModelCredential', 'app.runTool', 'URLSession']:
+            self.assertNotIn(forbidden, body)
+        self.assertIn('model.respond(', body)
+        callsite = chat.index('await runLightweightLocalChat(')
+        self.assertLess(callsite, chat.index('await began(', callsite))
+
+    def test_local_transport_and_tool_allowlist(self):
+        transport = (APP / 'Chat/LocalMLXChatTransport.swift').read_text()
+        self.assertIn('request.url?.host == "poki-local.invalid"', transport)
+        self.assertNotIn('URLSession.shared', transport)
+        policy = (APP / 'Chat/LocalInferencePolicy.swift').read_text()
+        tools = re.search(r'localTools: Set<String> = \[(.*?)\]', policy).group(1)
+        self.assertNotIn('web_', tools)
+        for name in ('do', 'look', 'find_app', 'finish_task'):
+            self.assertIn(f'"{name}"', tools)
+
+    def test_pressure_cancellation_and_drain(self):
+        model = (APP / 'History/BacktapeModel.swift').read_text()
+        for expected in ('os_proc_available_memory()', 'activeRun?.cancel()', 'await session.synchronize()', 'await session.clear()', 'MLX.Memory.clearCache()', 'LocalInferencePolicy.maximumInputTokens', 'prefill: .init(stepSize: 128)'):
+            self.assertIn(expected, model)
+        self.assertLess(model.index('guard !Task.isCancelled else', model.index('private func run(')),
+                        model.index('AppLog.shared.inferenceStarted('))
+
+    def test_persistent_checkpoint_and_diagnostic_privacy(self):
+        log = (APP / 'Runtime/AppLog.swift').read_text()
+        self.assertIn('applicationSupportDirectory', log)
+        self.assertIn('inference-active.txt', log)
+        self.assertIn('atomically: true', log)
+        self.assertIn('Exit reason unknown', log)
+        self.assertIn('StepLabels.withoutTypedText(message)', log)
+
+    def test_swift_regression_suite_in_approved_workflow(self):
+        suite = (ROOT / 'native/ios-app/PokiTests/LocalMLXChatTransportTests.swift').read_text()
+        workflow = (ROOT / '.github/workflows/poki-local-approved.yml').read_text()
+        expected = int(re.search(r"'LocalMLXChatTransportTests':(\d+)", workflow).group(1))
+        self.assertEqual(len(re.findall(r'func test\w+\(', suite)), expected)
+        self.assertIn('-only-testing:PokiTests/LocalMLXChatTransportTests', workflow)
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -30,7 +30,7 @@ enum LocalChatRoute {
         return Model(id: id, name: id, api: .openAICompletions, provider: provider,
                      baseUrl: address, reasoning: false, input: [.text],
                      cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-                     contextWindow: 16_384, maxTokens: 768, thinkingLevelMap: nil)
+                     contextWindow: 4_608, maxTokens: 512, thinkingLevelMap: nil)
     }
 }
 
@@ -41,15 +41,19 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
     typealias Generate = @Sendable (String, String) async -> String?
     let choice: String
     let generate: Generate
+    private let realInference: Bool
     private static let log = Logger(subsystem: "nz.zheha.poki", category: "local-chat")
 
     init(choice: String, generate: @escaping Generate) {
         self.choice = choice
         self.generate = generate
+        self.realInference = false
     }
 
     init(choice: String) {
-        self.init(choice: choice) { prompt, instructions in
+        self.choice = choice
+        self.realInference = true
+        self.generate = { prompt, instructions in
             await Self.infer(choice: choice, prompt: prompt, instructions: instructions)
         }
     }
@@ -66,7 +70,7 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
             AppLog.shared.trace("Local route: could not prepare native tool declarations")
             return ""
         }
-        return await model.respond(to: request.prompt, instructions: instructions, maxTokens: 768, temperature: 0,
+        return await model.respond(to: request.prompt, instructions: instructions, maxTokens: 512, temperature: 0,
                                    trace: true, nativeTools: request.tools)
     }
 
@@ -117,7 +121,7 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
     }
 
     enum Failure: LocalizedError {
-        case invalidRequest, contextTooLarge, unavailable, invalidReply, toolRequired
+        case invalidRequest, contextTooLarge, unavailable, invalidReply, toolRequired, inferenceStopped(String)
         var errorDescription: String? {
             switch self {
             case .invalidRequest: "Invalid local chat request."
@@ -125,6 +129,7 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
             case .unavailable: "Local model is unavailable. Download the selected model; no cloud fallback was used."
             case .invalidReply: "Local model did not return a valid reply or tool call. No action was dispatched for this turn."
             case .toolRequired: "The local model replied without calling a required phone tool. No action was dispatched for this turn."
+            case .inferenceStopped(let reason): reason
             }
         }
     }
@@ -145,8 +150,8 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
 
     static func requiresPhoneAction(_ request: String) -> Bool {
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !text.contains("?") else { return false }
-        return ["open ", "launch ", "tap ", "swipe ", "press "].contains { text.hasPrefix($0) }
+        if text.hasPrefix("/act ") { return true }
+        return ["open ", "launch ", "tap ", "swipe ", "press ", "click ", "scroll ", "can you open ", "please open "].contains { text.hasPrefix($0) }
     }
 
     // Limit data without silently truncating tool schemas or instructions.
@@ -185,16 +190,16 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
         var value = try encode()
         // Only abbreviate OLD tool observations, never user's messages, system rules, schemas,
         // call IDs, or the most recent observation. The real agent transcript remains untouched.
-        if value.utf8.count > 40_000 {
+        if value.utf8.count > 16_000 {
             let observations = cleaned.indices.filter { cleaned[$0]["role"] as? String == "tool" }
             for index in observations.dropLast() {
                 guard let content = cleaned[index]["content"] as? String, content.count > 1000 else { continue }
                 cleaned[index]["content"] = String(content.prefix(650)) + "\n[Older observation abbreviated; use the latest read for actions.]\n" + String(content.suffix(250))
                 value = try encode()
-                if value.utf8.count <= 40_000 { break }
+                if value.utf8.count <= 16_000 { break }
             }
         }
-        guard value.utf8.count <= 64_000 else { throw Failure.contextTooLarge }
+        guard value.utf8.count <= 32_000 else { throw Failure.contextTooLarge }
         return (value, names)
     }
 
@@ -292,6 +297,9 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
             guard let answer = await generate(prompt, instructions + correction) else {
                 try Task.checkCancellation()
                 await MainActor.run { AppLog.shared.trace("Local route: inference returned no answer; no tool dispatched") }
+                if realInference, let reason = await MainActor.run(body: { BacktapeModel.shared.lastInferenceFailure }) {
+                    throw Failure.inferenceStopped(reason)
+                }
                 throw Failure.unavailable
             }
             try Task.checkCancellation()

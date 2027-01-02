@@ -615,7 +615,10 @@ final class PiLoop {
             },
             sessionId: Self.sessionCacheKey(for: provider, model: model, sessionID: sessionID),
             identity: provider == .custom ? Self.clientIdentity() : nil,
-            getApiKey: { _ in await ModelCredential.apiKey(for: provider, piProvider: model.provider) },
+            getApiKey: { _ in
+                if model.provider == LocalChatRoute.provider { return "local-only" }
+                return await ModelCredential.apiKey(for: provider, piProvider: model.provider)
+            },
             toolExecution: .sequential,
             prepareToolResultMessage: { result in
                 grants.validated(result, revision: HistoryCapture.agentQueryRevision)

@@ -5,11 +5,10 @@ permissions:
   contents: read
 concurrency:
   group: poki-local-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   candidate:
     runs-on: xcode-27
-    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Build unsigned external IPA using upstream pinned toolchain

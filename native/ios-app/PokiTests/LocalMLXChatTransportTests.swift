@@ -7,6 +7,38 @@ import MLXLMCommon
 @testable import Poki
 
 final class LocalMLXChatTransportTests: XCTestCase {
+    func testLightweightRoutesAndOverrides() {
+        for prompt in ["1+1", "What is 2 + 2?", "Hello", "Explain gravity", "/chat open Calculator"] {
+            XCTAssertNotNil(LocalInferencePolicy.plainRequest(prompt), prompt)
+        }
+        for prompt in ["Open Calculator", "Can you open Calculator?", "Check the phone screen", "/act what is 1+1", "Do it again"] {
+            XCTAssertNil(LocalInferencePolicy.plainRequest(prompt), prompt)
+        }
+        XCTAssertTrue(LocalMLXChatTransport.requiresPhoneAction("/act check Calculator"))
+        XCTAssertTrue(LocalMLXChatTransport.requiresPhoneAction("Can you open Calculator?"))
+    }
+
+    func testMemoryReserveBoundaries() {
+        let reserve = LocalInferencePolicy.loadReserve
+        XCTAssertFalse(LocalInferencePolicy.canLoad(headroom: reserve + 999, weightBytes: 1000, alreadyLoaded: false))
+        XCTAssertTrue(LocalInferencePolicy.canLoad(headroom: reserve + 1000, weightBytes: 1000, alreadyLoaded: false))
+        XCTAssertFalse(LocalInferencePolicy.canLoad(headroom: LocalInferencePolicy.minimumHeadroom - 1, weightBytes: 1000, alreadyLoaded: true))
+        XCTAssertFalse(LocalInferencePolicy.canLoad(headroom: UInt64.max, weightBytes: -1, alreadyLoaded: false))
+    }
+
+    func testStreamingSuppressesIncompleteThinkingTags() {
+        XCTAssertEqual(LocalInferencePolicy.visibleReply("<thi"), "")
+        XCTAssertEqual(LocalInferencePolicy.visibleReply("<think>unfinished"), "")
+        XCTAssertEqual(LocalInferencePolicy.visibleReply("<think>private</think> 2"), "2")
+        XCTAssertEqual(LocalInferencePolicy.visibleReply("Answer <thi"), "Answer ")
+    }
+
+    func testLocalToolListNoWebOrScreenshot() {
+        XCTAssertTrue(LocalInferencePolicy.localTools.isSuperset(of: ["do", "look", "find_app", "finish_task"]))
+        XCTAssertFalse(LocalInferencePolicy.localTools.contains("web_open"))
+        XCTAssertFalse(LocalInferencePolicy.localTools.contains("get_screenshot"))
+    }
+
     func testPlainReplyProducesCompletion() throws {
         let data = try LocalMLXChatTransport.response(#"{"reply":"Hello"}"#, allowed: [], model: "local")
         let text = String(decoding: data, as: UTF8.self)

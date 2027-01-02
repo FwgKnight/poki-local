@@ -31,8 +31,8 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 
 - Status: `PARTIAL`.
 - Chat diagnostics now show device summary, resources, validation, isolation stages, records,
-  and JSON/CSV/TXT exports. Live graphs, crash bundles, comparisons, and Windows diagnostics
-  are `PLANNED`.
+  17 charter sections, comparison and TXT/JSON/CSV/ZIP exports. Live graphs are `PLANNED`;
+  Windows has a file-backed diagnostics sink in `poki-core` (not yet shown in a UI).
 
 ## KI-004 Context profiles are conservative estimates
 
@@ -40,30 +40,33 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 - Thresholds (384 MiB reserve plus 0 / 128 / 384 / 896 MiB working reserve) are not measured on
   the iPhone 16 Pro Max. They are starting values to calibrate with isolation runs.
 
-## KI-005 Model file checks use sizes, not hashes
+## KI-005 Model file checks use sizes, not hashes on iOS
 
 - Status: `PARTIAL`.
-- The download audit checks file names and sizes plus a completion marker. Cryptographic
-  hash verification is `PLANNED` (roadmap phase 3).
+- The iOS download audit checks file names and sizes plus a completion marker. Cryptographic
+  hash verification is `PLANNED` (roadmap phase 3) for iOS. On Windows, `FileModelStore`
+  (source, Linux unit tests only) verifies installed files by size and SHA-256.
 
 ## KI-006 Windows edition does not exist yet
 
 - Status: `NOT_STARTED` application (source foundation `IMPLEMENTED_UNVERIFIED`, `NOT_BUILT`).
 - The existing `desktop/` app is Poki Setup, an iPhone signing companion. It is not the Windows
   Poki chat edition and does not provide local inference.
-- `windows/` holds `poki-core`, `poki-inference` (trait, unavailable and mock providers),
-  a Tauri 2 skeleton and PowerShell scripts. Rust unit tests pass on Linux only.
+- `windows/` holds `poki-core` (profiles, routing, traits, file-backed model/settings/
+  diagnostics stores), `poki-inference` (trait, unavailable/mock providers, feature-flagged
+  llama.cpp stub), a Tauri 2 skeleton and PowerShell scripts including `check.ps1`. Rust
+  unit tests pass on Linux only; nothing has run on Windows.
 - No `Poki.exe` exists until a real Windows build runs.
 
 ## KI-008 Approved workflow regression step runs long (read-only)
 
 - Status: `EXTERNAL_VALIDATION_PENDING`.
-- Run `53237023881`, job `165026955251`, step 7 "Fork-specific regression tests" started
-  2027-01-02T11:15:39Z and was still running at the last check; steps 8-10 pending.
-- Job logs need repository admin rights and returned HTTP 403 without a token, so the exact
-  hang point is not known. Do not edit the workflow while the run is active.
-- Likely areas to check after it ends: `xcrun simctl bootstatus "$UDID" -b`, `xcodebuild test`
-  with ad-hoc signing on an iOS 27.2 simulator, and the test host waiting without a timeout.
+- Run `53237023881`, job `165026955251`: step 7 "Fork-specific regression tests" finished
+  success at 2027-01-02T12:42:09Z after about 86 minutes (slow, not hung per owner). Step 9
+  "Build unsigned external IPA using upstream pinned toolchain" started 12:42:11Z and was
+  in progress at the last turn 4 check; step 10 pending.
+- Job logs need repository admin rights and returned HTTP 403 without a token, so the cause of
+  the long step is not known. Do not edit the workflow while the run is active.
   GitHub's default job timeout (6 h) is the only bound because custom timeouts are prohibited.
 
 ## KI-007 Physical-device gates

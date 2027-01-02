@@ -70,7 +70,11 @@ pub struct LlamaCppCpuProvider {
 }
 
 impl LlamaCppCpuProvider {
-    pub const REASON: &'static str = "llama.cpp library is not linked in this build";
+    pub const REASON: &'static str = "llama.cpp library is not linked in this build; CPU inference is not available";
+
+    /// True when compiled with the `llama-cpp` feature flag. Even then the provider stays
+    /// unavailable until a real llama.cpp library is linked on a Windows build machine.
+    pub const FEATURE_ENABLED: bool = cfg!(feature = "llama-cpp");
 
     pub fn new() -> Self {
         Self { linked: false }
@@ -85,7 +89,11 @@ impl LlamaCppCpuProvider {
 
 impl InferenceProvider for LlamaCppCpuProvider {
     fn name(&self) -> &'static str {
-        "llama.cpp-cpu-unlinked"
+        if cfg!(feature = "llama-cpp") {
+            "llama.cpp-cpu"
+        } else {
+            "llama.cpp-cpu-unlinked"
+        }
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
@@ -273,7 +281,10 @@ mod tests {
         let mut provider = LlamaCppCpuProvider::new();
         assert!(!provider.is_linked());
         assert!(!provider.is_loaded());
-        assert_eq!(provider.name(), "llama.cpp-cpu-unlinked");
+        let expected_name = if cfg!(feature = "llama-cpp") { "llama.cpp-cpu" } else { "llama.cpp-cpu-unlinked" };
+        assert_eq!(provider.name(), expected_name);
+        assert_eq!(LlamaCppCpuProvider::FEATURE_ENABLED, cfg!(feature = "llama-cpp"));
+        assert!(LlamaCppCpuProvider::REASON.contains("not linked"));
         let capabilities = provider.capabilities();
         assert!(!capabilities.cpu);
         assert!(!capabilities.streaming);

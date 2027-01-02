@@ -196,5 +196,88 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertTrue((ROOT / 'windows/scripts/package-portable.ps1').exists())
 
 
+    def test_model_lifecycle_protocol_and_fake_backend_tests(self):
+        lifecycle = (APP / 'Runtime/LocalInferenceLifecycle.swift').read_text()
+        for expected in ('actor LocalInferenceLifecycle', 'protocol LocalInferenceBackend',
+                         'struct LocalGenerationRequest', 'enum LocalLifecycleError',
+                         'func cancelActive()', 'func idleUnloadIfNeeded(',
+                         'warmModelRetentionSeconds', 'maximumQueuedRequests',
+                         'reclamationFailed', 'func shutdown(', 'func updatePolicy('):
+            self.assertIn(expected, lifecycle)
+        self.assertNotIn('import MLX', lifecycle)
+        self.assertNotIn('MLX.Memory', lifecycle)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalInferenceLifecycleTests.swift').read_text()
+        for name in ('testTwoRequestsNeverRunAtOnceAndKeepFIFOOrder',
+                     'testCancelledActiveRequestDrainsAndReleasesSlot',
+                     'testCancelledWaitingRequestNeverRuns',
+                     'testQueueDepthLimitRefusesExcessRequests',
+                     'testIdleUnloadUsesConfigurableWarmTimer',
+                     'testSafeModelSwitchUnloadsOldThenLoadsNew',
+                     'testFailedLoadIsRecordedAndNextRequestRecovers',
+                     'testReclamationFailureIsReportedAndBlocksFurtherLoadsUntilReleased'):
+            self.assertIn(name, tests)
+        for expected in ('maxConcurrent', 'leakOnUnload', 'liveAllocations', 'cancelCalls'):
+            self.assertIn(expected, tests)
+        self.assertGreaterEqual(len(re.findall(r'func test\w+\(', tests)), 10)
+
+    def test_validation_lab_profiles_schema_and_mock_tools(self):
+        lab = (APP / 'Runtime/LocalValidationLab.swift').read_text()
+        for expected in ('case quick', 'case standard', 'case extended',
+                         'struct LocalValidationRunner', 'enum LocalJSONSchemaValidator',
+                         'final class LocalMockToolHarness', 'struct ModelCompatibilityRecord',
+                         'enum LocalCompatibilityLevel',
+                         'case unsupported', 'case theoreticallySupported = "theoretically_supported"',
+                         'case sourceCompatible = "source_compatible"', 'case compiled',
+                         'case runtimeVerified = "runtime_verified"', 'case hardwareVerified = "hardware_verified"',
+                         'var coreOverall', 'var inconsistencies', 'mock_'):
+            self.assertIn(expected, lab)
+        for forbidden in ('URLSession', 'Harness.shared', 'ModelCredential', 'BacktapeModel', 'ConnectorTools'):
+            self.assertNotIn(forbidden, lab)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalValidationLabTests.swift').read_text()
+        for name in ('testDeterministicGeneratorPassesExtendedProfile',
+                     'testStructuredOutputSchemaValidationCases',
+                     'testMockToolCasesCoverEveryRequiredScenario',
+                     'testMockSingleCallExecutesOnce', 'testMockSequentialCallsKeepOrder',
+                     'testMockInvalidNameIsRejected', 'testMockMissingArgumentIsRejected',
+                     'testMockMalformedArgumentIsRejected', 'testMockPermissionDeniedStopsExecution',
+                     'testMockCancelledDispatchesNothing', 'testMockFailedExecutionIsReported',
+                     'testCompatibilityLevelsOrderAndCoreOverall',
+                     'testCompatibilityRecordCodableRoundTrip'):
+            self.assertIn(name, tests)
+        for case_id in ('single_call', 'sequential_calls', 'invalid_name', 'missing_argument',
+                        'malformed_argument', 'permission_denied', 'cancelled', 'failed_execution'):
+            self.assertIn(f'id: "{case_id}"', lab)
+
+    def test_windows_second_slice_stores_flag_and_check_script(self):
+        store = (ROOT / 'windows/poki-core/src/store.rs').read_text()
+        for expected in ('pub fn sha256_hex', 'pub struct FileModelStore', 'fn verify(&self, id: &str)',
+                         'fn list(&self)', 'fn remove(&mut self', 'fn install(&self, id: &str', 'manifest.txt'):
+            self.assertIn(expected, store)
+        settings = (ROOT / 'windows/poki-core/src/settings.rs').read_text()
+        for expected in ('pub struct FileSettingsStore', 'fn reload', 'fn save', 'DEFAULT_SETTING_KEYS'):
+            self.assertIn(expected, settings)
+        diagnostics = (ROOT / 'windows/poki-core/src/diagnostics.rs').read_text()
+        for expected in ('pub struct FileDiagnosticsSink', 'self.limit', 'redact_diagnostic'):
+            self.assertIn(expected, diagnostics)
+        lib = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        for module in ('pub mod diagnostics;', 'pub mod settings;', 'pub mod store;'):
+            self.assertIn(module, lib)
+        manifest = (ROOT / 'windows/poki-inference/Cargo.toml').read_text()
+        self.assertIn('[features]', manifest)
+        self.assertIn('llama-cpp = []', manifest)
+        provider = (ROOT / 'windows/poki-inference/src/lib.rs').read_text()
+        self.assertIn('feature = "llama-cpp"', provider)
+        self.assertIn('not linked', provider)
+        self.assertIn('InferenceError::NotAvailable(Self::REASON)', provider)
+        check = (ROOT / 'windows/scripts/check.ps1').read_text()
+        self.assertIn('ErrorActionPreference = "Stop"', check)
+        self.assertIn('Assert-Tool "cargo"', check)
+        self.assertIn('Assert-Tool "rustc"', check)
+        self.assertIn('WebView2', check)
+        self.assertIn('dotnet', check)
+        self.assertIn('exit 1', check)
+        self.assertIn('exit 0', check)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -6,5 +6,11 @@ license = "AGPL-3.0-only"
 description = "Project Poki inference provider trait and backend placeholders for the Windows edition."
 publish = false
 
+[features]
+# Feature flag for the CPU-only llama.cpp backend. Until llama.cpp is linked, the provider
+# still returns an explicit NotAvailable error. Enabling the flag does not fake inference.
+default = []
+llama-cpp = []
+
 [dependencies]
 poki-core = { path = "../poki-core" }

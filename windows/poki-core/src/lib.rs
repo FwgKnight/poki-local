@@ -3,7 +3,10 @@
 //! Status: implemented in source and unit-tested on Linux. Not yet compiled or tested on
 //! Windows. No network, no UI, no platform calls.
 
+pub mod diagnostics;
 pub mod inference;
+pub mod settings;
+pub mod store;
 pub mod traits;
 
 /// Conservative headroom that must stay free while a model is resident.

@@ -82,6 +82,27 @@ it keeps Poki Setup and Poki as separate applications that share patterns, not a
   path is missing (`exit 1`), and never skip a step.
 - Rust tests: `poki-core` 10 passed, `poki-inference` 4 passed on Linux (not Windows tests).
 
+## Turn 4 second slice
+
+- `poki-core::store`: pure-Rust SHA-256 and `FileModelStore` with install (write files +
+  `manifest.txt`), list, verify by size and SHA-256, file hash lookup and remove. Rejects path
+  traversal, duplicate names and empty installs; removes a partial install when verification
+  fails.
+- `poki-core::settings`: `FileSettingsStore` (`key=value` with `b:`/`i:`/`t:` prefixes), atomic
+  temp-file replace, validated against `DEFAULT_SETTING_KEYS`; unknown keys and bad types are
+  rejected without writing.
+- `poki-core::diagnostics`: `FileDiagnosticsSink`, bounded to 100 events, atomic replace,
+  escapes separators, re-redacts details defensively on record.
+- `poki-inference`: `llama-cpp` feature flag added. `LlamaCppCpuProvider` reports
+  `llama.cpp-cpu-unlinked` by default and `llama.cpp-cpu` with the feature, but still returns
+  `InferenceError::NotAvailable` with a "not linked" message and all-false capabilities until
+  a real library is linked. Feature flag never fakes inference.
+- `windows/scripts/check.ps1`: verifies `cargo`, `rustc`, the three Cargo manifests, and fails
+  loudly (`exit 1`) when both WebView2 runtime and `dotnet` are missing. Not run on Windows yet.
+- Rust tests on Linux: `poki-core` 18 passed (3 store, 3 settings, 2 diagnostics added),
+  `poki-inference` 4 passed with default features and 4 with `--features llama-cpp`.
+- No Windows build or test was run; Windows CI was not started.
+
 ## Next implementation steps (in order)
 
 1. Build `windows/poki-app` on a real Windows PC and fix compile/launch issues.

@@ -1,8 +1,9 @@
 # Development status
 
-Updated: 2027-01-02 (turn 3). Branch `local-debug`. Turn 1 batch is at
+Updated: 2027-01-02 (turn 4). Branch `local-debug`. Turn 1 batch is at
 `011ee96a0bc6c5679d87a968e64c4888348a6041`, turn 2 at
-`428fbfa3bc17f61ced33a53b855934ebd6bea41e`, and turn 3 is the next commit (id in the turn 3
+`428fbfa3bc17f61ced33a53b855934ebd6bea41e`, turn 3 at
+`c78cbbc491e20ab97889c2803e69ada07e03be46`, and turn 4 is the next commit (id in the turn 4
 handoff message; pushed by the helper route).
 
 Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNED`,
@@ -12,9 +13,9 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 
 - Workflow run `53237023881`, "Poki Local - approved regression and IPA", attempt 3, job `165026955251`.
 - Head commit of that run: `df37b110fd1b107dd625c190ab4c5c124ffa4245` (older than branch head).
-- State at last check (turn 3): step 7 "Fork-specific regression tests" completed; step 9
-  "Build unsigned external IPA using upstream pinned toolchain" started 12:42:11Z and was
-  in_progress; step 10 pending.
+- State at last check (turn 4): step 7 "Fork-specific regression tests" completed success at
+  12:42:09Z after about 86 minutes; step 9 "Build unsigned external IPA using upstream pinned
+  toolchain" started 12:42:11Z; the run was still in progress at turn 4 start/end checks.
 - Job logs are not readable without repository admin rights (API returns 403). The exact hang
   cause is therefore not established.
 - The only remote run started was helper run `53298332318` on `ubuntu-latest` (push helper,
@@ -26,7 +27,9 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 | --- | --- | --- |
 | Fork workflows manual-only, no custom timeouts | IMPLEMENTED_UNVERIFIED | structural check passes locally |
 | Local chat route (`/chat`, arithmetic, greetings) | IMPLEMENTED_UNVERIFIED | pure routing checks pass; simulator suite still running upstream |
-| Serialized inference queue and cancellation | IMPLEMENTED_UNVERIFIED | source; needs iPhone |
+| Serialized inference queue and cancellation | IMPLEMENTED_UNVERIFIED | `LocalInferenceLifecycle` actor + `LocalInferenceBackend` protocol; 10 fake-backend tests prove serialization, cancel drain/slot release, idle unload timer, safe switch, reclamation check; not yet wired to MLX, needs iPhone |
+| Model validation laboratory (quick/standard/extended, arithmetic, instruction, schema, 8 mock tool cases) | IMPLEMENTED_UNVERIFIED | `LocalValidationLab`; 16 pure tests; source only, no UI wiring yet, tool cases use fake tools only |
+| Per-model compatibility matrix record type (6 levels) | IMPLEMENTED_UNVERIFIED | `ModelCompatibilityRecord` / `LocalCompatibilityLevel`; ordering, consistency and Codable tests |
 | Memory warning cancellation and 15 s cooldown | IMPLEMENTED_UNVERIFIED | source |
 | Context profiles (512 / 1,024 / 2,048 / 4,096 tokens) | IMPLEMENTED_UNVERIFIED | new `LocalContextProfile`; pure tests |
 | Real token counting at chat template | IMPLEMENTED_UNVERIFIED | tokenizer guard; isolation stage `tokenization` |
@@ -42,7 +45,7 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 | iPhone install / IPA | EXTERNAL_VALIDATION_PENDING | unsigned IPA from the running workflow; needs owner signing |
 | iOS physical-device local inference | EXTERNAL_VALIDATION_PENDING | needs iPhone 16 Pro Max, iOS 27.2.1 |
 | Thermal/battery profiles | PARTIAL | critical thermal refusal only; battery thresholds PLANNED |
-| Windows core traits (provider, store, sink, settings, platform) + llama.cpp CPU stub + Tauri skeleton + scripts | IMPLEMENTED_UNVERIFIED | `windows/`; Rust tests pass on Linux; Poki.exe NOT_BUILT; no Windows test |
+| Windows core traits (provider, store, sink, settings, platform) + file-backed model/settings/diagnostics stores + feature-flagged llama.cpp CPU stub + Tauri skeleton + scripts + `check.ps1` | IMPLEMENTED_UNVERIFIED | `windows/`; `poki-core` 18 and `poki-inference` 4 (+4 with `llama-cpp`) tests pass on Linux; Poki.exe NOT_BUILT; no Windows test; `check.ps1` never executed |
 | Windows local chat / Poki.exe | NOT_STARTED | llama.cpp backend and UI work next; see `windows-development.md` |
 | Poki Setup (existing desktop companion) | upstream | not the Windows Poki edition |
 | Model catalog / manager | PLANNED | roadmap phase 3 |
@@ -51,7 +54,7 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 
 ## What this environment can and cannot check
 
-- Available here: Linux VM, Node 24, Python 3, git, no Swift, no Xcode, no Cargo, no Windows.
-- So Swift and Rust compile checks and all device tests are impossible locally.
+- Available here: Linux VM, Node 24, Python 3, git, Rust toolchain in `~/.cargo/bin`, no Swift, no Xcode, no Windows.
+- So Swift compile checks, Windows builds/tests and all device tests are impossible locally. Rust tests run on Linux.
 - Structural Python check and pure Node tests can run.
 - Do not call a Linux or structural pass a Windows or iPhone pass.

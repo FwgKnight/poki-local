@@ -1088,12 +1088,21 @@ final class ChatModel {
             }
         }
         let input = (Array(history.suffix(2)) + ["User: \(prompt)"]).joined(separator: "\n\n")
-        let reply = await model.respond(to: input, instructions: "You are Poki, an on-device chat assistant. Answer the latest user question directly. You have no tools in this chat mode. Do not claim to perform phone actions.", maxTokens: 384, temperature: 0.2, trace: true) { [weak self] text in
-            guard let self, self.runToken == token, !text.isEmpty else { return }
-            self.awaitingModel = false
-            self.markDelivered(requestID)
-            if let index = self.entries.firstIndex(where: { $0.id == replyID }) { self.entries[index].kind = .poki(text) }
-            else { self.entries.append(ChatEntry(.poki(text), id: replyID)) }
+        // Memory enters only when the flag is ON and only as selected records. Lifecycle routes
+        // through the serialized queue when its flag is ON; otherwise the old path runs unchanged.
+        let baseInstructions = "You are Poki, an on-device chat assistant. Answer the latest user question directly. You have no tools in this chat mode. Do not claim to perform phone actions."
+        let instructions = LocalChatMemory.instructions(base: baseInstructions, prompt: prompt, storage: app.storage)
+        let reply: String?
+        if LocalIntegrationFlags.lifecycleEnabled(in: app.storage) {
+            reply = await LocalLifecycleEntry.respond(model: model, prompt: input, instructions: instructions, maxTokens: 384, temperature: 0.2, storage: app.storage)
+        } else {
+            reply = await model.respond(to: input, instructions: instructions, maxTokens: 384, temperature: 0.2, trace: true) { [weak self] text in
+                guard let self, self.runToken == token, !text.isEmpty else { return }
+                self.awaitingModel = false
+                self.markDelivered(requestID)
+                if let index = self.entries.firstIndex(where: { $0.id == replyID }) { self.entries[index].kind = .poki(text) }
+                else { self.entries.append(ChatEntry(.poki(text), id: replyID)) }
+            }
         }
         guard runToken == token else { return }
         if let reply, !reply.isEmpty, !Task.isCancelled {
@@ -1113,6 +1122,12 @@ final class ChatModel {
     private func runModel(_ loop: PiLoop, prepared: PreparedSend, splitSession: String?, timing: ChatStepTiming, token: Int) async -> PiLoop.Outcome {
         let taskPrompt = prepared.continuation == nil ? prepared.message : taskRequest
         let localRoute = loop.model.provider == LocalChatRoute.provider
+        // Local-only setting blocks every cloud/account path with a clear message (no fallback).
+        if !localRoute, let refusal = LocalOnlyGate.refusal(provider: prepared.provider.rawValue, storage: app.storage) {
+            add(.note(.problem(refusal)))
+            running = false; awaitingModel = false
+            return .failed(refusal)
+        }
         let includeMemoryAttribution = !localRoute && !SkillStore.shared.notes.isEmpty
         let includeCountedScroll = prepared.countedScroll != nil
         let includeCountedScrollReply = kind == .poki && includeCountedScroll

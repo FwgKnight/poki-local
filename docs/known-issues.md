@@ -80,6 +80,36 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   a device measurement until it comes from a real run on the target iPhone.
 - The real download adapter (system HTTP client) is not written; only the rule layer exists.
 
+## KI-012 Integration is behind flags that default OFF
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- Memory-in-prompt, the tool permission gate and the lifecycle queue are wired behind
+  `poki.local.integration.memory`, `poki.local.integration.permissions` and
+  `poki.local.integration.lifecycle` (all default OFF, so the old path is unchanged).
+- They are not compiled. The permission gate refuses a consequential action with
+  `needs_confirmation`; there is no confirmation UI flow yet, so a consequential action cannot
+  be approved from the UI until that is built.
+- The lifecycle wrapper uses `BacktapeModel.ready` for resident state; it does not read MLX byte
+  counters. Streaming is disabled when the lifecycle flag is ON.
+- The existing `BacktapeModel` download flow is not replaced by `LocalModelManager`; the bridge
+  only shares the real model list, revisions, sizes and files.
+
+## KI-013 Vision and OCR are pure source with fake tests
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `LocalVisionPipeline` has fake-frame and fake-OCR tests only. The Apple Vision branch
+  (`VNRecognizeTextRequest`) has never been compiled. It is not connected to the live screenshot
+  path and no video-frame or memory measurement exists on device.
+- Screen understanding order is accessibility text, then OCR, then a vision-model request marker;
+  no vision model is bundled or called.
+
+## KI-014 Windows automation is a skeleton only
+
+- Status: `NOT_STARTED` (skeleton `IMPLEMENTED_UNVERIFIED`).
+- `WindowsAutomationAdapter` returns `PlatformError::Unsupported` for every capability. UI
+  Automation, accessibility inspection, screen capture and input need a real Windows PC and the
+  Windows bindings. `ui_automation_linked()` is always false in this source tree.
+
 ## KI-010 Swift has never been compiled in this environment
 
 - Status: `BLOCKED_EXTERNAL` (compile proof pending the approved workflow).
@@ -87,8 +117,8 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   manager, benchmark lab, settings, memory store, permission center) were checked by structure
   and brace balance only. No Swift compiler or Xcode ran here.
 - The compile proof needs new suite entries in `poki-local-approved.yml` and one dispatch of
-  that workflow after the active approved run ends. Both were skipped this turn because run
-  `53237023881` is still in progress on step 9.
+  that workflow after the active approved run ends. Both were skipped again in turn 7 because
+  run `53237023881` is still in progress on step 9.
 - Expect real compiler errors on the first dispatch. Fix them from the real compiler messages,
   push, and dispatch once per attempt. Do not count any of this Swift as running until then.
 

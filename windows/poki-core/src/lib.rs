@@ -10,6 +10,7 @@ pub mod settings;
 pub mod settings_file;
 pub mod store;
 pub mod traits;
+pub mod windows_automation;
 
 /// Conservative headroom that must stay free while a model is resident.
 pub const MINIMUM_HEADROOM_BYTES: u64 = 384 * 1_048_576;

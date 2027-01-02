@@ -25,6 +25,22 @@ pub enum Capability {
     SecureCredentialStorage,
 }
 
+impl Capability {
+    pub const ALL: [Capability; 11] = [
+        Capability::AppLaunch,
+        Capability::ScreenCapture,
+        Capability::AccessibilityInspection,
+        Capability::InputExecution,
+        Capability::DeviceInfo,
+        Capability::FileAccess,
+        Capability::Notifications,
+        Capability::LocalStorage,
+        Capability::ModelInference,
+        Capability::ResourceMonitoring,
+        Capability::SecureCredentialStorage,
+    ];
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatformError {
     Unsupported(Capability),

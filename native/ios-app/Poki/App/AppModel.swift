@@ -3019,6 +3019,11 @@ final class AppModel {
 
     private func runToolInAutomationScope(_ name: String, arguments: String, localSession: String?, expectedApps: Set<String>?, conversation: String?, localTask: String?, offeredMemoryIDs: Set<String>, onActionSucceeded: PokiCore.ActionSucceeded?) async -> PokiCore.ToolAnswer {
         guard !PhoneOperationCancellation.stopped else { return PokiCore.ToolAnswer(text: "Task stopped. Nothing was sent.", jpeg: nil, isError: true) }
+        // Permission gate (flag-gated; OFF keeps the old behaviour). Missing permission or an
+        // unconfirmed consequential action refuses the tool before anything is sent.
+        if case .refused(let message) = LocalToolGate.authorize(toolName: name, arguments: arguments, storage: storage) {
+            return PokiCore.ToolAnswer(text: message, jpeg: nil, isError: true)
+        }
         if PhoneCapabilities.isBasicTool(name) { return await core.callTool(name, arguments: arguments, localSession: localSession, conversation: conversation) }
         if name == "get_screenshot" { return await core.callTool(name, arguments: arguments, localTask: localTask) }
         if probeDriven { return await core.callTool(name, arguments: arguments, localSession: localSession, expectedApps: expectedApps, localTask: localTask, offeredMemoryIDs: offeredMemoryIDs, onActionSucceeded: onActionSucceeded) }

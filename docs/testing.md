@@ -12,12 +12,12 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 23 tests, OK (exit 0) on 2027-01-02 (turn 6) |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 26 tests, OK (exit 0) on 2027-01-02 (turn 7) |
 | JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 10 contract files valid, exit 0 on 2027-01-02 (turn 5) |
-| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 23 passed, 0 failed (Linux only, turn 6) |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 25 passed, 0 failed (Linux only, turn 7) |
 | Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 5 passed, 0 failed (Linux only, turn 6) |
 | Rust `poki-inference` with `llama-cpp` feature flag | `cargo test --manifest-path windows/poki-inference/Cargo.toml --features llama-cpp` | 5 passed, 0 failed (Linux only, turn 5) |
-| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 6) |
+| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 7) |
 | `desktop/` workspace metadata | `cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml` | exit 0 (workspace untouched) |
 
 No Swift compile, no Xcode test, no device run, no Windows run was possible here. The Rust
@@ -80,6 +80,19 @@ Added in turn 6 (pure, no MLX, not in the workflow filter yet — approved run s
   cannot grant or skip confirmation, corrupt/future permission file fails to load.
 - The Tauri shell screens and the `poki-cli` table output are checked by source structure only.
   They were not compiled or run on Windows.
+
+Added in turn 7 (pure, no MLX, not in the workflow filter yet — approved run still active):
+- `LocalIntegrationTests` (9 tests): integration flags default OFF and toggle; memory instructions
+  unchanged when flag OFF; only selected enabled records appended when flag ON; tool gate allows
+  all when flag OFF; missing-permission and revocation refusals when flag ON; consequential
+  action `needs_confirmation` refusal; model-list bridge matches the real `BacktapeModel.choices`
+  revisions, sizes and files; classifier covers all 7 categories deterministically; persistent
+  local-only gate blocks cloud providers with a clear message and keeps local work.
+- `LocalVisionPipelineTests` (9 tests) with a `FakeOCRAdapter` and fake frames: invalid frame /
+  region, normalise bounds, scale never upscales, normalised crop and clamp, ROI union and
+  padding, frame comparison ratio and bounding box, OCR adapter shape and Apple Vision
+  `NotAvailable` off Apple, coordinate mapping fit/fill and clamp, accessibility -> OCR -> vision
+  order, OCR failure keeps empty without vision substitution.
 - `LocalValidationLabTests` (16 tests): deterministic arithmetic/instruction/structured checks
   pass under the extended profile, wrong answers fail by category, profile check counts,
   JSON Schema subset validation, one regression test per mock tool case (8) plus extra

@@ -475,5 +475,93 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('| false', cli_tests)
 
 
+    def test_integration_flags_wiring_classifier_and_local_only(self):
+        integration = (APP / 'Runtime/LocalIntegration.swift').read_text()
+        for expected in ('enum LocalIntegrationFlags', 'memoryEnabled(in:', 'permissionsEnabled(in:',
+                         'lifecycleEnabled(in:', 'final class DefaultsMemoryPersistence',
+                         'final class DefaultsPermissionPersistence', 'enum LocalChatMemory',
+                         'selectForPrompt(', 'enum LocalToolGateDecision', 'enum LocalToolGate',
+                         'requiredPermissions(for tool:', 'isConsequential(tool:', 'func authorize(toolName:',
+                         'needs_confirmation', 'Nothing was sent.', 'enum LocalModelListBridge',
+                         'catalogEntries(from choices:', 'appCatalog()', 'final class BacktapeLifecycleBackend',
+                         'enum LocalLifecycleEntry', 'lifecycle.submit(request)', 'enum LocalTaskCategory',
+                         'case chat', 'case coding', 'case reasoning', 'case structuredOutput = "structured_output"',
+                         'case automation', 'case vision', 'case memory', 'enum LocalTaskClassifier',
+                         'enum LocalOnlyError', 'enum LocalOnlyGate', 'Local-only mode is on.',
+                         'allowsCloudRequest(provider:', 'poki.local.only'):
+            self.assertIn(expected, integration)
+        self.assertNotIn('URLSession', integration)
+        for flag in ('memoryKey', 'permissionsKey', 'lifecycleKey'):
+            self.assertIn(f'static let {flag} = "poki.local.integration.', integration)
+        self.assertNotIn('= true', integration.split('enum LocalIntegrationFlags')[1].split('// MARK: Defaults-backed')[0],
+                         'Integration flags must not default to ON in source')
+        chat = (APP / 'Chat/ChatModel.swift').read_text()
+        for expected in ('LocalChatMemory.instructions(base: baseInstructions',
+                         'LocalIntegrationFlags.lifecycleEnabled(in: app.storage)',
+                         'LocalLifecycleEntry.respond(model: model',
+                         'LocalOnlyGate.refusal(provider: prepared.provider.rawValue'):
+            self.assertIn(expected, chat)
+        self.assertIn('else {\n            reply = await model.respond(to: input, instructions: instructions, maxTokens: 384, temperature: 0.2, trace: true)', chat)
+        app = (APP / 'App/AppModel.swift').read_text()
+        self.assertIn('LocalToolGate.authorize(toolName: name, arguments: arguments, storage: storage)', app)
+        self.assertIn('return PokiCore.ToolAnswer(text: message, jpeg: nil, isError: true)', app)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalIntegrationTests.swift').read_text()
+        for name in ('testFlagsDefaultOffAndTogglePerStorage',
+                     'testMemoryInstructionsUnchangedWhenFlagOff',
+                     'testMemoryInstructionsIncludeOnlySelectedRecordsWhenFlagOn',
+                     'testToolGateAllowsEverythingWhenFlagOff',
+                     'testToolGateRefusesMissingPermissionWhenFlagOn',
+                     'testToolGateConsequentialActionNeedsConfirmationWhenFlagOn',
+                     'testModelListBridgeMatchesTheRealLocalModelList',
+                     'testClassifierCoversAllSevenCategoriesDeterministically',
+                     'testLocalOnlyGateIsPersistentBlocksCloudAndLeavesLocalWork'):
+            self.assertIn(name, tests)
+
+    def test_vision_ocr_pipeline_and_coordinate_mapping(self):
+        vision = (APP / 'Runtime/LocalVisionPipeline.swift').read_text()
+        for expected in ('struct NormalizedRect', 'struct ImageFrame', 'enum VisionPipelineError',
+                         'enum LocalScreenshotPipeline', 'static func normalise(', 'static func scale(',
+                         'static func crop(', 'static func regionOfInterest(', 'struct FrameDifference',
+                         'enum LocalFrameComparer', 'static func compare(', 'protocol OCRAdapter',
+                         'struct AppleVisionOCRAdapter', 'VNRecognizeTextRequest', 'VNImageRequestHandler',
+                         'case notAvailable', 'struct OCRTextBlock', 'let confidence: Double',
+                         'let boundingBox: NormalizedRect', 'enum CoordinateMapper',
+                         'static func screenRect(', 'enum ScreenFitMode', 'enum ScreenUnderstandingSource',
+                         'enum ScreenUnderstanding', 'Accessibility text is used before OCR or any vision model.',
+                         'OCR (', 'No vision model is substituted', 'case visionModelRequired = "vision_model_required"'):
+            self.assertIn(expected, vision)
+        self.assertNotIn('URLSession', vision)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalVisionPipelineTests.swift').read_text()
+        for name in ('testInvalidFramesAndRegionsAreRejected',
+                     'testNormaliseKeepsSmallFrameAndBoundsLargeFrame',
+                     'testScaleDownNeverScalesUpAndPreservesTimestamp',
+                     'testCropUsesNormalizedRegionAndKeepsTimestamp',
+                     'testRegionOfInterestUnionsBoxesWithPaddingAndClamps',
+                     'testFrameComparisonDetectsChangeAndBoundingBox',
+                     'testAppleVisionAdapterReportsNotAvailableOffAppleOrFakeResult',
+                     'testCoordinateMappingBackToScreenPoints',
+                     'testScreenUnderstandingPrefersAccessibilityThenOCRThenVision'):
+            self.assertIn(name, tests)
+        self.assertIn('FakeOCRAdapter', tests)
+        self.assertNotIn('URLSession', tests)
+
+    def test_windows_automation_skeleton_is_honest(self):
+        automation = (ROOT / 'windows/poki-core/src/windows_automation.rs').read_text()
+        for expected in ('pub const PLANNED_AUTOMATION_CAPABILITIES', 'pub struct WindowInfo',
+                         'pub enum AutomationStatus', 'NotSupported', 'Implemented',
+                         'pub struct WindowsAutomationAdapter', 'pub fn ui_automation_linked',
+                         'pub fn status(', 'pub fn requirement(', 'pub fn list_windows(',
+                         'pub fn accessibility_tree(', 'impl Platform for WindowsAutomationAdapter',
+                         'PlatformError::Unsupported(capability)', 'fn supports(&self, _capability: Capability) -> bool {\n        false',
+                         'real Windows PC'):
+            self.assertIn(expected, automation)
+        self.assertNotIn('Ok(())', automation.split('mod tests')[0], 'Skeleton must never fake success')
+        self.assertNotIn('Ok(vec!', automation)
+        lib = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        self.assertIn('pub mod windows_automation;', lib)
+        traits = (ROOT / 'windows/poki-core/src/traits.rs').read_text()
+        self.assertIn('pub const ALL: [Capability; 11]', traits)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

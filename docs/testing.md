@@ -190,3 +190,16 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - `python3 scripts/check-local-inference-source.py` has 35 structural tests, including turn 11
   checks for audit doc, diagnostics wiring, timing marks, flag default, tests and docs.
 - Cloud audit sources and quotes are in `docs/cloud-models-audit.md` (accessed 2027-01-02).
+
+
+## Turn 12 latency tests
+
+- Swift unit test class `LocalLatencyPolicyTests` in `native/ios-app/PokiTests/LocalLatencyPolicyTests.swift`
+  covers residency rules, fake-clock idle unload, KV prefix fallback, template cache keying, warmup
+  flag off/on, and the cold/warm/warm2 benchmark text. Not compiled on Linux; run it in the approved
+  iPhone CI workflow once that run is updated.
+- Structural check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn12_latency_policy`.
+- Rust/Python suites are unchanged by turn 12; still run `cargo test --manifest-path
+  windows/poki-core/Cargo.toml`, `cargo test --manifest-path windows/poki-cli/Cargo.toml` and the
+  source check above.

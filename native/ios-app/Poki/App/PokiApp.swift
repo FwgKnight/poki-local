@@ -61,6 +61,10 @@ struct PokiApp: App {
         #endif
         // A memory backup Poki Setup put back (Documents/AgentBackup) is merged in off the main thread.
         Self.scheduleStartupWork()
+        // Optional local warmup, off unless the owner turns on its flag (no behaviour change by default).
+        if LocalLatencyFlags.warmupAtLaunchEnabled() {
+            Task { @MainActor in BacktapeModel.shared.warmUpAtLaunchIfEnabled() }
+        }
         Task.detached(priority: .utility) { await RetiredDailyTasks.removeNotices() }
         let model = AppModel()
         // Started by iOS in the background (a change of place, a shortcut) with Screen History on:

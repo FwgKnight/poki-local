@@ -119,3 +119,43 @@ Owner on-device evidence (iPhone 16 Pro Max, iOS 27.2.1, signed IPA): `14 x 93?`
 | ChatGPT "GPT-6.2 Sol Instant" audit | AUDIT COMPLETE | `docs/cloud-models-audit.md`; official OpenAI docs list `gpt-6.2-sol`, not an Instant model id; Instant is a ChatGPT app mode; no cloud model added, no paid API use |
 | Cloud request diagnostics | IMPLEMENTED_UNVERIFIED | `Chat/CloudRequestDiagnostics.swift`: provider, requested model, served model when reported, reasoning setting, usage figures (input, output, total, cached); wired in `PiLoop.swift` (ChatGPT/Codex stream) and `OpenAIClient.swift` (OpenAI key); metadata only, never prompt or reply text; local-only mode still blocks all cloud providers; Swift tests added, not compiled |
 | First-token latency breakdown, source only | IMPLEMENTED_UNVERIFIED | `Runtime/LocalInferenceTimings.swift` with 16 distinct marks (model load, tokenizer load, weight load, backend init, warmup, template render, prefill start/end, first token, generation end), cold vs warm report in benchmark lab, marks in `BacktapeModel` behind flag `poki.local.timing.splitFirstToken` (default off, no behaviour change when off); tokenizer load, backend init and warmup are not separately observable inside the MLX factory call, so those marks are defined but not emitted yet; 7 tests added, not compiled |
+
+
+## Turn 12: first-token latency work (source-only, flags default off)
+
+Status: `IMPLEMENTED_UNVERIFIED` for Swift (not compiled on Linux; no device numbers invented).
+
+Owner device baseline: model load about 2 s, first output 17.87 s, prefill 17.69 s, generation
+40.6 tok/s. Warm runs are already fast; the cold path dominates.
+
+All new behaviour is behind flags in `UserDefaults`, all default off:
+- `poki.local.latency.keepResident`: keep loaded weights between requests. Unload on idle timeout
+  300 s, memory warning, recorded pressure, free headroom below 384 MiB safety reserve + 256 MiB
+  guard (640 MiB total), model change, or explicit release. Without the flag the model still unloads
+  after every run as before.
+- `poki.local.latency.kvReuse`: prefix-check policy for a single conversation cache. Reuse only when
+  model/revision/template identity, tool-set signature and conversation match and the cached tokens
+  are an exact prefix of the new prompt tokens; otherwise full prefill. The policy and log decision
+  are wired into the tokenizer bridge; actual KV injection into the MLX `ChatSession` is not wired
+  because the pinned local API was not available to verify here. Treat real cache reuse as pending
+  the iPhone build; never claim a speedup from this flag yet.
+- `poki.local.latency.templateCache`: bounded 16-entry cache of rendered chat template tokens keyed
+  by model/revision identity plus sorted JSON hash of messages, tools and additional context.
+- `poki.local.latency.warmupAtLaunch`: optional tiny one-token request at launch after load.
+  Cost: weights stay resident (about 1.8 GiB peak MLX measured on device) until idle timeout or
+  pressure, and start waits for load (about 2 s) plus the warmup request. Without keepResident the
+  model still unloads after the warmup run.
+
+Timing marks inside model load: tokenizer load start/end around tokenizer load, backend init
+start/end around MLX cache setup (an honest label: internal Metal/GPU init inside `loadContainer`
+is not separable and stays inside weight load, to be measured on device), warmup start/end around
+the optional warmup request. Template render, prefill and first-token marks remain as turn 11.
+
+Benchmark: `LocalFirstTokenBenchmark.sequence` / `LocalBenchmarkLab.coldWarmSequence` takes cold,
+warm and warm-again summaries for the same prompt and prints every stage in milliseconds with
+warm-cold and warm2-warm deltas. Missing marks print `n/a`; tests use fake timelines only.
+
+Tests: `LocalLatencyPolicyTests` (Swift, not compiled here) covers default-off flags, residency
+rules and fake-clock idle timer, KV prefix mismatch fallback and key changes, template cache
+keying and eviction, warmup off/on decision, and cold/warm/warm2 report text. Structural checks
+added to `scripts/check-local-inference-source.py`.

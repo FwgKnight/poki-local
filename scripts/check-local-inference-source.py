@@ -98,7 +98,7 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('recommendedProfile(headroom:', policy)
         self.assertIn('LocalPressureGuard', profile)
         model = (APP / 'History/BacktapeModel.swift').read_text()
-        self.assertIn('BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit)', model)
+        self.assertIn('BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit, timeline: timeline, identity:', model)
         self.assertIn('pressureGuard.refusal(profile: profile)', model)
         diagnostics = (APP / 'Runtime/LocalInferenceDiagnostics.swift').read_text()
         for expected in ('func csv()', 'func textReport(', 'enum LocalInferenceErrorKind', 'func classify('):
@@ -696,7 +696,7 @@ class LocalSourceChecks(unittest.TestCase):
                          'The old large local instruction block is removed')
         backtape = (APP / 'History/BacktapeModel.swift').read_text()
         for expected in ('func currentContextPlan(requiredInputTokens: Int = 0)', 'func countTemplatedTokens(instructions:',
-                         'LocalContextPlanner.inputLimitForRun(', 'BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit)',
+                         'LocalContextPlanner.inputLimitForRun(', 'BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit, timeline: timeline, identity:',
                          'contextPlan.diagnostic'):
             self.assertIn(expected, backtape)
 
@@ -861,6 +861,56 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('KI-023', known)
         status = (ROOT / 'docs/development-status.md').read_text()
         self.assertIn('Turn 11', status)
+
+
+    def test_turn12_latency_policy(self):
+        policy = (APP / 'Runtime/LocalLatencyPolicy.swift').read_text()
+        for expected in ('poki.local.latency.keepResident', 'poki.local.latency.kvReuse',
+                         'poki.local.latency.templateCache', 'poki.local.latency.warmupAtLaunch',
+                         'defaults.bool(forKey:', 'idleTimeoutSeconds: Double = 300',
+                         'guardReserveBytes: Int64 = 256 * 1_048_576',
+                         'case reuse(cachedTokens: Int)', 'case fullPrefill(reason: String)',
+                         'prefix_mismatch', 'cache_key_changed', 'prompt_shorter_than_cache',
+                         'struct LocalKVPrefixCache', 'final class LocalTemplateCache',
+                         'final class LocalIdleUnloadTimer', 'static func shouldRun(flag: Bool, ready: Bool, busy: Bool)'):
+            self.assertIn(expected, policy)
+        self.assertNotIn('= true', policy.split('enum LocalLatencyFlags')[1].split('// MARK: Model residency')[0])
+        timings = (APP / 'Runtime/LocalInferenceTimings.swift').read_text()
+        for expected in ('static func sequence(cold: LocalTimingSummary, warm: LocalTimingSummary, warmAgain: LocalTimingSummary)',
+                         'd(warm-cold)', 'd(warm2-warm)', 'static func coldWarmSequence(input: ColdWarmSequenceInput)'):
+            self.assertIn(expected, timings)
+        backtape = (APP / 'History/BacktapeModel.swift').read_text()
+        for expected in (
+            'timeline?.mark(.tokenizerLoadStart)', 'timeline?.mark(.tokenizerLoadEnd)',
+            'timeline?.mark(.backendInitStart)', 'timeline?.mark(.backendInitEnd)',
+            'timeline?.mark(.warmupStart)', 'timeline?.mark(.warmupEnd)',
+            'BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit, timeline: timeline, identity:',
+            'LocalLatencyFlags.keepResidentEnabled(in: defaults)',
+            'LocalResidencyPolicy.decision(', 'scheduleResidentIdleUnload()',
+            'LocalTemplateCache.key(identity: identity', 'LocalTemplateCache.shared.store(tokens, for: templateKey)',
+            'LocalKVReuseTracker.shared.decide(key: key, promptTokens: tokens)',
+            'LocalKVReuseTracker.shared.remember(key: key, tokens: tokens)',
+            'func warmUpAtLaunchIfEnabled()', 'await warmUp(container: model)',
+        ):
+            self.assertIn(expected, backtape)
+        app = (ROOT / 'native/ios-app/Poki/App/PokiApp.swift').read_text()
+        self.assertIn('LocalLatencyFlags.warmupAtLaunchEnabled()', app)
+        self.assertIn('BacktapeModel.shared.warmUpAtLaunchIfEnabled()', app)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalLatencyPolicyTests.swift').read_text()
+        for name in ('LocalLatencyPolicyTests', 'testAllLatencyFlagsDefaultOff',
+                     'testResidencyRulesKeepAndUnloadReasons', 'testIdleTimerUsesInjectedClockAndResetsOnTouch',
+                     'testKVPrefixReuseOnlyOnExactKeyAndPrefixMatch',
+                     'testTemplateCacheKeyingAndBoundedEviction',
+                     'testWarmupFlagOffAndOnDecision',
+                     'testColdWarmWarmAgainBenchmarkPrintsStagesInMillisecondsWithDeltas',
+                     'fake', 'n/a'):
+            self.assertIn(name, tests)
+        known = (ROOT / 'docs/known-issues.md').read_text()
+        self.assertIn('KI-024', known)
+        status = (ROOT / 'docs/development-status.md').read_text()
+        self.assertIn('Turn 12', status)
+        testing = (ROOT / 'docs/testing.md').read_text()
+        self.assertIn('LocalLatencyPolicyTests', testing)
 
 
 if __name__ == '__main__':

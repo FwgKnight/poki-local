@@ -457,9 +457,53 @@ final class BacktapeModel {
     /// Frees the weights. They load again with the next note.
     func release() {
         activeRun?.cancel()
+        idleUnloadTask?.cancel()
+        idleUnloadTask = nil
         #if canImport(MLXLLM)
         loaded = nil
         #endif
+        #if canImport(MLX)
+        MLX.Memory.clearCache()
+        #endif
+    }
+
+    /// Optional launch warmup (flag `poki.local.latency.warmupAtLaunch`, default off): one tiny
+    /// request so the first real ask reuses loaded weights. No effect when the flag is off.
+    func warmUpAtLaunchIfEnabled() {
+        guard LocalWarmup.shouldRun(flag: LocalLatencyFlags.warmupAtLaunchEnabled(in: defaults),
+                                    ready: ready, busy: activeRun != nil) else { return }
+        AppLog.shared.localEvent("MLX warmup: scheduled at launch; \(LocalWarmup.description)")
+        Task { @MainActor [weak self] in
+            guard let self, self.ready, self.activeRun == nil else { return }
+            _ = await self.respond(to: LocalWarmup.prompt, instructions: LocalWarmup.instructions,
+                                   maxTokens: LocalWarmup.maxTokens, temperature: 0, trace: false)
+            AppLog.shared.localEvent("MLX warmup: finished; \(Self.resources)")
+        }
+    }
+
+    private var idleUnloadTask: Task<Void, Never>?
+
+    /// Schedules unloading the resident model after the idle timeout. Memory pressure and warnings
+    /// unload immediately through their existing paths; this covers the quiet case.
+    private func scheduleResidentIdleUnload() {
+        idleUnloadTask?.cancel()
+        let seconds = LocalResidencyPolicy.idleTimeoutSeconds
+        idleUnloadTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self, self.activeRun == nil, LocalLatencyFlags.keepResidentEnabled(in: self.defaults) else { return }
+            let decision = LocalResidencyPolicy.decision(
+                idleSeconds: seconds, headroomBytes: Int64(Self.headroom),
+                modelChanged: false, pressure: false, memoryWarning: false)
+            if case .unload(let reason) = decision {
+                #if canImport(MLXLLM)
+                self.loaded = nil
+                #endif
+                #if canImport(MLX)
+                MLX.Memory.clearCache()
+                #endif
+                AppLog.shared.localEvent("MLX residency: unloaded model (\(reason.rawValue))")
+            }
+        }
     }
 
     /// One answer at a time: the phone has room for one run of the model. The answer belongs to the
@@ -537,24 +581,48 @@ final class BacktapeModel {
         let inputTokenLimit = contextPlan.limits.maxInputTokens
         AppLog.shared.inferenceUpdate(runID, contextProfile: profile.rawValue)
         AppLog.shared.localEvent("MLX: preflight passed; profile=\(profile.rawValue); \(contextPlan.diagnostic); \(Self.resources)")
-        // Release between runs: the next run only starts after this one drains.
+        // Release between runs: the next run only starts after this one drains. With the
+        // keep-resident flag on, reuse the loaded weights until idle timeout, pressure or a model change.
         #if canImport(MLX)
         let oldCacheLimit = MLX.Memory.cacheLimit
         MLX.Memory.cacheLimit = 64 * 1_048_576
         MLX.Memory.clearCache()
         MLX.Memory.peakMemory = 0
         #endif
+        let keepResident = LocalLatencyFlags.keepResidentEnabled(in: defaults)
         defer {
-            loaded = nil
             #if canImport(MLX)
-            MLX.Memory.clearCache()
             MLX.Memory.cacheLimit = oldCacheLimit
+            if keepResident {
+                let recent = pressureAt.map { Date().timeIntervalSince($0) < LocalResidencyPolicy.memoryWarningCooldownSeconds } ?? false
+                let decision = LocalResidencyPolicy.decision(
+                    idleSeconds: 0, headroomBytes: Int64(Self.headroom),
+                    modelChanged: loaded?.revision != revision,
+                    pressure: recent, memoryWarning: recent)
+                switch decision {
+                case .unload(let reason):
+                    loaded = nil
+                    MLX.Memory.clearCache()
+                    AppLog.shared.localEvent("MLX residency: unloaded model (\(reason.rawValue))")
+                case .keep:
+                    AppLog.shared.localEvent("MLX residency: kept model loaded; \(LocalResidencyPolicy.description)")
+                    scheduleResidentIdleUnload()
+                }
+            } else {
+                loaded = nil
+                MLX.Memory.clearCache()
+            }
             #endif
         }
         let started = Date()
         // First-token timing breakdown (turn 11), off unless the flag is on. Same work, extra marks.
         let timeline: LocalInferenceTimelineRecorder? = LocalInferenceTimelineRecorder.flagEnabled() ? LocalInferenceTimelineRecorder(cold: loaded?.revision != revision) : nil
         timeline?.mark(.modelLoadStart)
+        #if canImport(MLX)
+        timeline?.mark(.backendInitStart)
+        MLX.Memory.clearCache()
+        timeline?.mark(.backendInitEnd)
+        #endif
         defer {
             guard let timeline else { return }
             timeline.mark(.generationEnd)
@@ -600,8 +668,13 @@ final class BacktapeModel {
                 AppLog.shared.inferenceUpdate(runID, stage: .loading)
                 AppLog.shared.localEvent("MLX: loading weights; \(Self.resources)")
                 timeline?.mark(.weightLoadStart)
-                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit))
+                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit, timeline: timeline, identity: "\(choice.id)@\(revision)"))
                 timeline?.mark(.weightLoadEnd)
+                if LocalLatencyFlags.warmupAtLaunchEnabled(in: defaults) {
+                    timeline?.mark(.warmupStart)
+                    await warmUp(container: model)
+                    timeline?.mark(.warmupEnd)
+                }
                 // Switched or removed while it loaded: these weights are not the picked model's.
                 try Task.checkCancellation()
                 guard epoch == asked, choice.revision == revision, ready else {
@@ -722,6 +795,30 @@ final class BacktapeModel {
     }
 }
 
+#if canImport(MLXLLM)
+private extension BacktapeModel {
+    /// One tiny request after a cold load, only when the warmup flag is on. It runs inside the
+    /// existing loaded container and is timed with warmupStart/warmupEnd.
+    func warmUp(container: ModelContainer) async {
+        do {
+            let session = ChatSession(
+                container,
+                instructions: LocalWarmup.instructions,
+                generateParameters: GenerateParameters(maxTokens: LocalWarmup.maxTokens, temperature: 0,
+                                                       prefill: .init(stepSize: 128)),
+                additionalContext: ["enable_thinking": false],
+                tools: nil
+            )
+            for try await _ in session.streamDetails(to: LocalWarmup.prompt) {}
+            await session.synchronize()
+            await session.clear()
+        } catch {
+            AppLog.shared.localEvent("MLX warmup: failed (\(String(reflecting: type(of: error))))")
+        }
+    }
+}
+#endif
+
 /// Owns the memory-warning subscription for the model's lifetime.
 private final class BacktapeMemoryWarningObserver {
     private let token: NSObjectProtocol
@@ -757,8 +854,13 @@ final class BacktapeDownloadWatch: NSObject, URLSessionTaskDelegate, @unchecked 
 /// macro plugin (it is what MLXHuggingFace's #huggingFaceTokenizerLoader expands to).
 struct BacktapeTokenizerLoader: MLXLMCommon.TokenizerLoader {
     var inputTokenLimit: Int = LocalInferencePolicy.maximumInputTokens
+    var timeline: LocalInferenceTimelineRecorder? = nil
+    var identity: String = "local"
     func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
-        BacktapeTokenizer(try await Tokenizers.AutoTokenizer.from(modelFolder: directory), inputTokenLimit: inputTokenLimit)
+        timeline?.mark(.tokenizerLoadStart)
+        let loaded = try await Tokenizers.AutoTokenizer.from(modelFolder: directory)
+        timeline?.mark(.tokenizerLoadEnd)
+        return BacktapeTokenizer(loaded, inputTokenLimit: inputTokenLimit, identity: identity)
     }
 }
 
@@ -767,10 +869,12 @@ struct LocalInputLimit: Error {}
 struct BacktapeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
     private let upstream: any Tokenizers.Tokenizer
     private let inputTokenLimit: Int
+    private let identity: String
 
-    init(_ upstream: any Tokenizers.Tokenizer, inputTokenLimit: Int = LocalInferencePolicy.maximumInputTokens) {
+    init(_ upstream: any Tokenizers.Tokenizer, inputTokenLimit: Int = LocalInferencePolicy.maximumInputTokens, identity: String = "local") {
         self.upstream = upstream
         self.inputTokenLimit = inputTokenLimit
+        self.identity = identity
     }
 
     func encode(text: String, addSpecialTokens: Bool) -> [Int] {
@@ -799,7 +903,29 @@ struct BacktapeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
         additionalContext: [String: any Sendable]?
     ) throws -> [Int] {
         do {
-            let tokens = try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+            // Rendered-template cache and KV prefix decision are behind flags that default off.
+            let templateKey = LocalTemplateCache.key(identity: identity, messages: messages, tools: tools, additionalContext: additionalContext)
+            let tokens: [Int]
+            if LocalLatencyFlags.templateCacheEnabled(), let cached = LocalTemplateCache.shared.value(for: templateKey) {
+                tokens = cached
+            } else {
+                tokens = try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+                if LocalLatencyFlags.templateCacheEnabled() {
+                    LocalTemplateCache.shared.store(tokens, for: templateKey)
+                }
+            }
+            if LocalLatencyFlags.kvReuseEnabled() {
+                let key = LocalKVPrefixCache.key(modelID: identity, revision: "loaded", templateHash: "chat-template", toolsSignature: (tools?.isEmpty == false) ? "tools" : "none", conversationID: "default")
+                let decision = LocalKVReuseTracker.shared.decide(key: key, promptTokens: tokens)
+                switch decision {
+                case .reuse(let count):
+                    Task { @MainActor in AppLog.shared.localEvent("MLX KV: prefix match, reuse decision cachedTokens=\(count)") }
+                case .fullPrefill(let reason):
+                    Task { @MainActor in AppLog.shared.localEvent("MLX KV: full prefill decision reason=\(reason)") }
+                }
+                // Single-entry prefix metadata for the next turn with the same key.
+                LocalKVReuseTracker.shared.remember(key: key, tokens: tokens)
+            }
             let count = tokens.count
             Task { @MainActor in AppLog.shared.localEvent("MLX: templated input=\(count) tokens (limit \(inputTokenLimit))") }
             guard count <= inputTokenLimit else { throw LocalInputLimit() }

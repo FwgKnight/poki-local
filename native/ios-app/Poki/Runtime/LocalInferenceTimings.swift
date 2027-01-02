@@ -111,6 +111,42 @@ enum LocalFirstTokenBenchmark {
     static func compare(cold: LocalTimingSummary, warm: LocalTimingSummary) -> LocalColdWarmReport {
         LocalColdWarmReport(cold: cold, warm: warm)
     }
+
+    /// Same prompt: cold, then warm, then one more warm run in a row. Every stage is printed in
+    /// milliseconds with the delta warm-cold and warm-again-warm. Missing marks print "n/a".
+    static func sequence(cold: LocalTimingSummary, warm: LocalTimingSummary, warmAgain: LocalTimingSummary) -> String {
+        func ms(_ value: Double?) -> String {
+            value.map { String(format: "%.1f", $0 * 1000) } ?? "n/a"
+        }
+        func delta(_ a: Double?, _ b: Double?) -> String {
+            guard let a, let b else { return "n/a" }
+            return String(format: "%+.1f", (b - a) * 1000)
+        }
+        let rows: [(String, Double?, Double?, Double?)] = [
+            ("modelLoad", cold.modelLoadSeconds, warm.modelLoadSeconds, warmAgain.modelLoadSeconds),
+            ("tokenizerLoad", cold.tokenizerLoadSeconds, warm.tokenizerLoadSeconds, warmAgain.tokenizerLoadSeconds),
+            ("weightLoad", cold.weightLoadSeconds, warm.weightLoadSeconds, warmAgain.weightLoadSeconds),
+            ("backendInit", cold.backendInitSeconds, warm.backendInitSeconds, warmAgain.backendInitSeconds),
+            ("warmup", cold.warmupSeconds, warm.warmupSeconds, warmAgain.warmupSeconds),
+            ("templateRender", cold.templateRenderSeconds, warm.templateRenderSeconds, warmAgain.templateRenderSeconds),
+            ("prefill", cold.prefillSeconds, warm.prefillSeconds, warmAgain.prefillSeconds),
+            ("firstToken", cold.timeToFirstTokenSeconds, warm.timeToFirstTokenSeconds, warmAgain.timeToFirstTokenSeconds),
+            ("generation", cold.generationSeconds, warm.generationSeconds, warmAgain.generationSeconds),
+        ]
+        var lines = ["stage_ms          cold     warm     warm2    d(warm-cold) d(warm2-warm)"]
+        for (name, c, w, w2) in rows {
+            let padded = name.padding(toLength: 15, withPad: " ", startingAt: 0)
+            lines.append("\(padded) \(ms(c).padding(toLength: 8, withPad: " ", startingAt: 0)) \(ms(w).padding(toLength: 8, withPad: " ", startingAt: 0)) \(ms(w2).padding(toLength: 8, withPad: " ", startingAt: 0)) \(delta(c, w).padding(toLength: 12, withPad: " ", startingAt: 0)) \(delta(w, w2))")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Input for the cold, warm, warm-again benchmark on the same prompt.
+struct ColdWarmSequenceInput: Equatable, Sendable {
+    let cold: LocalTimingSummary
+    let warm: LocalTimingSummary
+    let warmAgain: LocalTimingSummary
 }
 
 final class LocalInferenceTimelineRecorder: @unchecked Sendable {
@@ -164,6 +200,11 @@ extension LocalBenchmarkLab {
     /// Reports cold and warm runs side by side for the first-token breakdown.
     static func coldWarm(input: ColdWarmBenchmarkInput) -> LocalColdWarmReport {
         LocalFirstTokenBenchmark.compare(cold: input.cold, warm: input.warm)
+    }
+
+    /// Cold, warm, then warm again on the same prompt; prints each stage in ms with deltas.
+    static func coldWarmSequence(input: ColdWarmSequenceInput) -> String {
+        LocalFirstTokenBenchmark.sequence(cold: input.cold, warm: input.warm, warmAgain: input.warmAgain)
     }
 }
 

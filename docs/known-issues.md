@@ -228,3 +228,16 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   unlimited Instant use.
 - Diagnostics added: `CloudRequestDiagnostics` logs provider, requested model, served model when
   reported, reasoning setting and available usage figures (metadata only).
+
+
+## KI-024 First-token latency remains unverified until the iPhone run
+
+- Status: `IMPLEMENTED_UNVERIFIED` (Swift policies, wiring and tests not compiled on Linux).
+- Cold path numbers come from the owner's device: load about 2 s, first output 17.87 s, prefill
+  17.69 s, generation 40.6 tok/s. The new load marks split tokenizer load, MLX cache backend setup
+  and optional warmup; internal Metal/GPU initialization inside `loadContainer` is not separable
+  here and remains part of weight load. Whether the 17.69 s prefill includes first-run GPU work
+  must be read from the device timeline after the run.
+- Actual KV cache injection into MLX `ChatSession` is not wired; only the key/prefix decision and
+  logging are present. Template cache, keep-resident unload timers, and launch warmup are wired
+  behind default-off flags and need the iPhone build to verify compile and behaviour.

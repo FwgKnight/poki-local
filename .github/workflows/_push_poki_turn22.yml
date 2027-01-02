@@ -1,0 +1,16 @@
+name: Push turn 22 bundle
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push bundle
+        run: |
+          git fetch origin local-debug
+          git merge-base --is-ancestor 02ae2f817c3251b27c2face5513abaa498dffdba FETCH_HEAD
+          curl -fsSL -o /tmp/poki-turn22.bundle https://envs.sh/nLO5Z4KR.bundle
+          git fetch /tmp/poki-turn22.bundle refs/heads/local-debug:bundle-local-debug
+          git push origin bundle-local-debug:refs/heads/local-debug

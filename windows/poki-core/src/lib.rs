@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod inference;
 pub mod settings;
 pub mod settings_file;
+pub mod paths;
 pub mod store;
 pub mod traits;
 pub mod windows_automation;

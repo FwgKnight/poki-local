@@ -110,6 +110,43 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   Automation, accessibility inspection, screen capture and input need a real Windows PC and the
   Windows bindings. `ui_automation_linked()` is always false in this source tree.
 
+## KI-015 Confirmation flow is not embedded in a screen yet
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `LocalConfirmationQueue` and `LocalConfirmationFlow` are tested with a fake clock: approve,
+  refuse, timeout and no-answer paths all refuse execution unless the exact call was approved
+  before its expiry, and an approval is single-use.
+- `LocalConfirmationSheet` exists but is not presented by the chat screen yet. While the gate
+  waits for an answer the tool call is suspended; if nothing presents the sheet the token
+  expires and the tool returns `not_sent`. The sheet is not compiled.
+
+## KI-016 Task routines do not use real iOS background scheduling
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `LocalTaskManager` is pure logic with an injected background policy. It does not register with
+  `BGTaskScheduler`. `SystemBackgroundPolicy` reports no background work unless the caller says
+  the app is in the foreground. The limitation text says plainly that iOS gives only a short
+  grace period and that unattended runs are not promised.
+- Checkpoints are persisted through an injected protocol; the defaults-backed adapter is not
+  written yet. Real app-restart behaviour needs an iPhone.
+
+## KI-017 Speech has no audio runtime and no linked whisper.cpp
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `WhisperCppSpeechAdapter` returns `NotAvailable` with the flag OFF or with no engine; no
+  whisper.cpp library or model is bundled. The push-to-talk state machine and the voice selector
+  are tested with fakes only.
+- `SystemTextToSpeechAdapter` is not wired to `AVSpeechSynthesizer`; without an injected voice
+  list it returns `NotAvailable`. Voices can be selected and marked `requiresNetwork`, but no
+  audio is played.
+
+## KI-018 Windows paths, smoke script and stamped package are untested on Windows
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `AppPaths` is tested on Linux with fake environment lookups. The scripts `smoke.ps1` and
+  `package-portable.ps1` (version + commit stamp) are checked by source structure only and were
+  never run on Windows. `Poki.exe` is still NOT_BUILT.
+
 ## KI-010 Swift has never been compiled in this environment
 
 - Status: `BLOCKED_EXTERNAL` (compile proof pending the approved workflow).
@@ -117,8 +154,9 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   manager, benchmark lab, settings, memory store, permission center) were checked by structure
   and brace balance only. No Swift compiler or Xcode ran here.
 - The compile proof needs new suite entries in `poki-local-approved.yml` and one dispatch of
-  that workflow after the active approved run ends. Both were skipped again in turn 7 because
-  run `53237023881` is still in progress on step 9.
+  that workflow after the active approved run ends. Both were skipped again in turn 8 because
+  run `53237023881` is still in progress on step 9. No Swift file in this project has ever been
+  compiled; the compile remains unproven.
 - Expect real compiler errors on the first dispatch. Fix them from the real compiler messages,
   push, and dispatch once per attempt. Do not count any of this Swift as running until then.
 

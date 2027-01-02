@@ -3019,10 +3019,26 @@ final class AppModel {
 
     private func runToolInAutomationScope(_ name: String, arguments: String, localSession: String?, expectedApps: Set<String>?, conversation: String?, localTask: String?, offeredMemoryIDs: Set<String>, onActionSucceeded: PokiCore.ActionSucceeded?) async -> PokiCore.ToolAnswer {
         guard !PhoneOperationCancellation.stopped else { return PokiCore.ToolAnswer(text: "Task stopped. Nothing was sent.", jpeg: nil, isError: true) }
-        // Permission gate (flag-gated; OFF keeps the old behaviour). Missing permission or an
-        // unconfirmed consequential action refuses the tool before anything is sent.
-        if case .refused(let message) = LocalToolGate.authorize(toolName: name, arguments: arguments, storage: storage) {
-            return PokiCore.ToolAnswer(text: message, jpeg: nil, isError: true)
+        // Permission gate (flag-gated; OFF keeps the old behaviour). Missing permission refuses
+        // the tool before anything is sent. A consequential action opens the confirmation flow:
+        // the owner sees what would run and why, and only an approval lets this exact call run.
+        switch LocalToolGate.authorize(toolName: name, arguments: arguments, storage: storage) {
+        case .allowed:
+            break
+        case .refused(let message):
+            if message.hasPrefix("not_sent: needs_confirmation:"),
+               let token = LocalToolGate.confirmationToken(toolName: name, arguments: arguments, storage: storage) {
+                let reason = LocalToolGate.confirmationReason(toolName: name, arguments: arguments)
+                let approved = await LocalConfirmationFlow.shared.requestApproval(for: token, toolName: name, arguments: arguments, reason: reason)
+                guard approved else {
+                    return PokiCore.ToolAnswer(text: "not_sent: the owner did not approve \(name). Nothing was sent.", jpeg: nil, isError: true)
+                }
+                if case .refused(let afterMessage) = LocalToolGate.authorize(toolName: name, arguments: arguments, storage: storage, approvedConfirmation: token) {
+                    return PokiCore.ToolAnswer(text: afterMessage, jpeg: nil, isError: true)
+                }
+            } else {
+                return PokiCore.ToolAnswer(text: message, jpeg: nil, isError: true)
+            }
         }
         if PhoneCapabilities.isBasicTool(name) { return await core.callTool(name, arguments: arguments, localSession: localSession, conversation: conversation) }
         if name == "get_screenshot" { return await core.callTool(name, arguments: arguments, localTask: localTask) }

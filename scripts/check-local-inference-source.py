@@ -563,5 +563,112 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('pub const ALL: [Capability; 11]', traits)
 
 
+    def test_confirmation_flow_approve_refuse_timeout_no_answer(self):
+        confirmation = (APP / 'Runtime/LocalConfirmation.swift').read_text()
+        for expected in ('struct LocalConsequentialAction', 'var summary: String', 'Confirmation needed: nothing has run yet.',
+                         'What would run:', 'Why:', 'enum LocalConfirmationOutcome', 'case approved',
+                         'case refused', 'case timedOut = "timed_out"', 'case noAnswer = "no_answer"',
+                         'struct LocalConfirmationRecord', 'protocol ConfirmationClock',
+                         'final class LocalConfirmationQueue', 'func enqueue(', 'func approve(', 'func refuse(',
+                         'func dismiss(', 'func expire(', 'func canRun(', 'func consumeApproval(',
+                         'final class LocalConfirmationFlow', 'func requestApproval(for token:',
+                         'func approve(_ id: UUID)', 'func refuse(_ id: UUID)', 'func dismiss(_ id: UUID)'):
+            self.assertIn(expected, confirmation)
+        self.assertIn('date >= action.expiresAt', confirmation, 'Expired approvals must become timed_out')
+        self.assertNotIn('URLSession', confirmation)
+        view = (APP / 'Runtime/LocalConfirmationView.swift').read_text()
+        for expected in ('struct LocalConfirmationSheet', 'Approve and run', 'Refuse', 'Dismiss', 'action.summary'):
+            self.assertIn(expected, view)
+        integration = (APP / 'Runtime/LocalIntegration.swift').read_text()
+        for expected in ('static func confirmationReason(', 'static func confirmationToken(',
+                         'approvedConfirmation: ConsequentialConfirmation', 'center.confirm(approvedConfirmation, approved: true)'):
+            self.assertIn(expected, integration)
+        app = (APP / 'App/AppModel.swift').read_text()
+        for expected in ('LocalConfirmationFlow.shared.requestApproval(for: token, toolName: name, arguments: arguments, reason: reason)',
+                         'the owner did not approve',
+                         'LocalToolGate.authorize(toolName: name, arguments: arguments, storage: storage, approvedConfirmation: token)'):
+            self.assertIn(expected, app)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalConfirmationTests.swift').read_text()
+        for name in ('testSummaryShowsExactlyWhatWouldRunAndWhy', 'testApprovePathRecordsApprovalAndIsSingleUse',
+                     'testRefusePathNeverRunsAndRecordsRefusal',
+                     'testTimeoutPathRefusesAnExpiredApprovalAndExpiresPending',
+                     'testNoAnswerPathDismissedActionNeverRuns',
+                     'testFlagsOffKeepsOldGateBehaviourAndNoToken'):
+            self.assertIn(name, tests)
+
+    def test_task_manager_routines_checkpoints_and_background_limits(self):
+        tasks = (APP / 'Runtime/LocalTaskManager.swift').read_text()
+        for expected in ('enum LocalTaskState', 'case active, queued, paused, completed, failed, cancelled',
+                         'enum TaskCompletionCondition', 'case onSuccess', 'case afterRuns(Int)',
+                         'struct RepeatRule', 'var startAt: Date?', 'var stopAt: Date?', 'var maxRuns: Int?',
+                         'var maxDurationSeconds: TimeInterval?', 'var maxConsecutiveFailures: Int?',
+                         'var cooldownSeconds: TimeInterval', 'struct LocalTaskCheckpoint', 'var schemaVersion: Int = 1',
+                         'enum CheckpointRevalidation', 'case expired(ageSeconds: TimeInterval)',
+                         'func revalidate(for taskID: UUID, at now: Date)', 'protocol TaskCheckpointPersistence',
+                         'final class InMemoryTaskCheckpointPersistence', 'protocol TaskBackgroundPolicy',
+                         'struct FakeBackgroundPolicy', 'struct SystemBackgroundPolicy', 'final class LocalTaskManager',
+                         'static let limitationsNote', 'iOS limits background execution',
+                         'does not promise unattended runs', 'func reload(now: Date)', 'func add(title:',
+                         'func startNext(now: Date)', 'func saveCheckpoint(', 'func pause(id:', 'func resume(id:',
+                         'func cancel(id:', 'func finish(id:', 'func tick(now: Date)',
+                         'checkpoint needs revalidation:', 'failure threshold reached', 'background work is not allowed now'):
+            self.assertIn(expected, tasks)
+        self.assertNotIn('BGTaskScheduler', tasks, 'No background scheduler is promised in this source-only turn')
+        self.assertNotIn('URLSession', tasks)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalTaskManagerTests.swift').read_text()
+        for name in ('testTaskLifecycleStatesAndTransitions', 'testPauseResumeRevalidatesCheckpoint',
+                     'testCheckpointSurvivesRestartAndStaleCheckpointPauses',
+                     'testCheckpointRevalidationRejectsWrongTaskFutureAndVersion',
+                     'testRepeatRuleCountStartStopCompletionCooldownAndDuration',
+                     'testFailureThresholdPausesRoutine', 'testBackgroundPolicyFalseSkipsRoutineAndSaysWhy',
+                     'testRoutineTickStartsDueQueuedRoutineWhenAllowed'):
+            self.assertIn(name, tests)
+        self.assertIn('FakeBackgroundPolicy', tests)
+
+    def test_speech_adapters_push_to_talk_and_tts_network_report(self):
+        speech = (APP / 'Runtime/LocalSpeechAdapters.swift').read_text()
+        for expected in ('protocol SpeechRecognitionAdapter', 'enum SpeechModelSize', 'case tiny, base, small',
+                         'struct SpeechLanguage', 'enum LocalSpeechFlags',
+                         'static let whisperKey = "poki.local.integration.speech.whisper"',
+                         'final class WhisperCppSpeechAdapter', 'whisper.cpp is not linked in this build',
+                         'case notAvailable', 'enum PushToTalkState', 'case listening', 'case processing',
+                         'case cancelled', 'enum PushToTalkEvent', 'struct PushToTalkStateMachine',
+                         'func handle(_ event: PushToTalkEvent)', 'var shouldStopRecognition: Bool',
+                         'struct SpeechVoice', 'let requiresNetwork: Bool', 'struct SpeechPlayback',
+                         'let needsNetwork: Bool', 'protocol TextToSpeechAdapter', 'enum SpeechSynthesisError',
+                         'enum SpeechVoiceSelector', 'final class SystemTextToSpeechAdapter',
+                         'speech recognition is not available', 'text to speech is not wired'):
+            self.assertIn(expected, speech)
+        self.assertIn('static func whisperEnabled(in storage: PokiStorage = .live) -> Bool {\n        storage.defaults.bool(forKey: whisperKey)', speech)
+        self.assertNotIn('URLSession', speech)
+        self.assertNotIn('import AVFoundation', speech, 'AVFoundation audio path is not implemented; no claimed audio runtime')
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalSpeechTests.swift').read_text()
+        for name in ('testPushToTalkHappyPathAndCancelPaths', 'testPushToTalkFailureAndRestart',
+                     'testWhisperAdapterIsUnavailableByDefaultAndWithFlagOff',
+                     'testWhisperAdapterWithInjectedFakeEngineSupportsSizeLanguageCancel',
+                     'testTextToSpeechReportsWhetherVoiceNeedsNetwork'):
+            self.assertIn(name, tests)
+
+    def test_windows_app_paths_smoke_and_stamped_package(self):
+        paths = (ROOT / 'windows/poki-core/src/paths.rs').read_text()
+        for expected in ('pub struct AppPaths', 'pub fn resolve<F>', 'POKI_APP_DATA', 'LOCALAPPDATA', 'APPDATA',
+                         'pub fn discover(', 'pub fn models_dir(', 'pub fn settings_file(',
+                         'pub fn diagnostics_file(', 'pub fn tasks_file(', 'pub fn ensure_dir(',
+                         'fn override_wins_over_environment', 'fn env_order_prefers_poki_app_data_then_localappdata_then_appdata',
+                         'fn store_paths_live_under_the_app_data_folder'):
+            self.assertIn(expected, paths)
+        lib = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        self.assertIn('pub mod paths;', lib)
+        smoke = (ROOT / 'windows/scripts/smoke.ps1').read_text()
+        for expected in ('$ErrorActionPreference = "Stop"', 'Invoke-PokiCli', 'diagnostics', 'list-models',
+                         'Field\\s*\\|\\s*Value', 'expectedKeys', 'installed_bytes', 'store_dir',
+                         'no models installed in', 'Write-Error', 'exit 1', 'finally'):
+            self.assertIn(expected, smoke)
+        package = (ROOT / 'windows/scripts/package-portable.ps1').read_text()
+        for expected in ('[string]$Commit = ""', 'rev-parse --short=9 HEAD', 'VERSION.txt', 'BUILD-INFO.txt',
+                         'built_at_utc=', 'Poki-portable-$Version-$Commit-win-x64.zip', 'The package is stamped'):
+            self.assertIn(expected, package)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -125,6 +125,47 @@ enum LocalToolGate {
         }
     }
 
+    /// Plain reason shown to the owner for a consequential action that needs confirmation.
+    static func confirmationReason(toolName: String, arguments: String) -> String {
+        "The call \(toolName) is consequential: its tool name or arguments match a rule such as send, buy, delete or pay. It changes something outside Poki, so it runs only after the owner approves this exact call."
+    }
+
+    /// Returns the one-time confirmation token for a consequential call when the permissions
+    /// flag is ON. The owner decision is recorded by `LocalConfirmationFlow`; the token is
+    /// single-use and bound to the exact request.
+    static func confirmationToken(toolName: String, arguments: String, storage: PokiStorage = .live) -> ConsequentialConfirmation? {
+        guard LocalIntegrationFlags.permissionsEnabled(in: storage) else { return nil }
+        let center = LocalPermissionCenter(persistence: DefaultsPermissionPersistence(defaults: storage.defaults))
+        guard (try? center.reload()) != nil else { return nil }
+        let request = PermissionRequest(
+            toolName: toolName,
+            requiredPermissions: requiredPermissions(for: toolName),
+            consequential: isConsequential(tool: toolName, arguments: arguments),
+            summary: "tool \(toolName)")
+        if case .requiresConfirmation(let token) = center.authorize(request) { return token }
+        return nil
+    }
+
+    /// Second check after the owner approved: passes the one-time confirmation token to the
+    /// permission center. Only an approved, unexpired token opens the gate for this call.
+    static func authorize(toolName: String, arguments: String, storage: PokiStorage = .live, approvedConfirmation: ConsequentialConfirmation) -> LocalToolGateDecision {
+        guard LocalIntegrationFlags.permissionsEnabled(in: storage) else { return .allowed }
+        let center = LocalPermissionCenter(persistence: DefaultsPermissionPersistence(defaults: storage.defaults))
+        do {
+            try center.reload()
+        } catch {
+            return .refused("not_sent: the permission file could not be read. Tools are blocked until the owner fixes it. Nothing was sent.")
+        }
+        switch center.confirm(approvedConfirmation, approved: true) {
+        case .allowed:
+            return .allowed
+        case .requiresConfirmation:
+            return .refused("not_sent: needs_confirmation: \(toolName) still needs owner confirmation. Nothing was sent.")
+        case .denied(let reason):
+            return .refused("not_sent: \(reason). Nothing was sent.")
+        }
+    }
+
     /// Owner-side grant used by settings; the only way the gate opens.
     static func grant(_ kind: LocalPermissionKind, storage: PokiStorage = .live) throws {
         let center = LocalPermissionCenter(persistence: DefaultsPermissionPersistence(defaults: storage.defaults))

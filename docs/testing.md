@@ -12,12 +12,12 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 26 tests, OK (exit 0) on 2027-01-02 (turn 7) |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 30 tests, OK (exit 0) on 2027-01-02 (turn 8) |
 | JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 10 contract files valid, exit 0 on 2027-01-02 (turn 5) |
-| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 25 passed, 0 failed (Linux only, turn 7) |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 28 passed, 0 failed (Linux only, turn 8) |
 | Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 5 passed, 0 failed (Linux only, turn 6) |
 | Rust `poki-inference` with `llama-cpp` feature flag | `cargo test --manifest-path windows/poki-inference/Cargo.toml --features llama-cpp` | 5 passed, 0 failed (Linux only, turn 5) |
-| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 7) |
+| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 8) |
 | `desktop/` workspace metadata | `cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml` | exit 0 (workspace untouched) |
 
 No Swift compile, no Xcode test, no device run, no Windows run was possible here. The Rust
@@ -93,6 +93,26 @@ Added in turn 7 (pure, no MLX, not in the workflow filter yet — approved run s
   padding, frame comparison ratio and bounding box, OCR adapter shape and Apple Vision
   `NotAvailable` off Apple, coordinate mapping fit/fill and clamp, accessibility -> OCR -> vision
   order, OCR failure keeps empty without vision substitution.
+
+Added in turn 8 (pure, not in the workflow filter yet — approved run still active):
+- `LocalConfirmationTests` (6 tests): summary shows exactly what would run and why; approve path
+  records an approval and is single-use; refuse path never runs and cannot be approved later;
+  timeout path turns a late approval into `timed_out` and expires pending actions; no-answer
+  dismiss never runs; flags OFF keep the old gate behaviour and create no prompt.
+- `LocalTaskManagerTests` (8 tests): lifecycle states active/queued/paused/completed/failed/
+  cancelled; pause and resume revalidate the checkpoint; checkpoints survive a reload into a new
+  manager and a stale checkpoint pauses the task; revalidation rejects wrong task, future time
+  and unsupported version; repeat rule start, stop, max runs, completion condition, cooldown and
+  max duration; failure threshold pauses the routine; fake background policy `allowed = false`
+  skips routines and records the reason; routine tick starts a due queued routine.
+- `LocalSpeechTests` (5 tests): push-to-talk press/release/partial/final, cancel in listening
+  and processing, late result after cancel ignored, restart after cancel and after failure;
+  whisper adapter reports `NotAvailable` with the flag off and when the engine is not linked;
+  injected fake engine checks model size, language and cancel; text-to-speech reports
+  `needsNetwork`, refuses when only a network voice exists and network is not allowed, and
+  `NotAvailable` without voices.
+- PowerShell `smoke.ps1` and stamped `package-portable.ps1` are checked by source structure only.
+  They were not run on Windows.
 - `LocalValidationLabTests` (16 tests): deterministic arithmetic/instruction/structured checks
   pass under the extended profile, wrong answers fail by category, profile check counts,
   JSON Schema subset validation, one regression test per mock tool case (8) plus extra

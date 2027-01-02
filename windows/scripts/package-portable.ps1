@@ -1,8 +1,11 @@
 # Project Poki portable ZIP packaging script.
 # Status: IMPLEMENTED_UNVERIFIED. Never run on Windows yet.
 # Fails loudly when a required tool is missing. Never skips a step.
+# The package is stamped with the version and the source commit (VERSION.txt + BUILD-INFO.txt,
+# README.txt and the ZIP file name).
 param(
-    [string]$Version = "0.1.0-dev"
+    [string]$Version = "0.1.0-dev",
+    [string]$Commit = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -17,6 +20,23 @@ if (-not (Test-Path (Join-Path $PSScriptRoot "build.ps1"))) {
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
+if ([string]::IsNullOrWhiteSpace($Commit)) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Write-Error "Missing git and no -Commit given; cannot stamp the package with a commit."
+        exit 1
+    }
+    $resolved = & git -C $root rev-parse --short=9 HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolved)) {
+        Write-Error "Cannot read the source commit from git at $root. Pass -Commit explicitly."
+        exit 1
+    }
+    $Commit = $resolved.Trim()
+}
+if ($Commit -notmatch '^[0-9a-fA-F]{7,40}$') {
+    Write-Error "Commit '$Commit' is not a git commit id."
+    exit 1
+}
+
 & (Join-Path $PSScriptRoot "build.ps1") -Configuration Release
 if ($LASTEXITCODE -ne 0) { Write-Error "Build step failed; no package created."; exit 1 }
 
@@ -26,22 +46,34 @@ if (-not (Test-Path $exe)) {
     exit 1
 }
 
-$staging = Join-Path $root "dist/windows/portable/Poki-$Version"
+$builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+$staging = Join-Path $root "dist/windows/portable/Poki-$Version-$Commit"
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Copy-Item $exe (Join-Path $staging "Poki.exe")
+Set-Content -Path (Join-Path $staging "VERSION.txt") -Value $Version -Encoding ASCII
+Set-Content -Path (Join-Path $staging "BUILD-INFO.txt") -Value @(
+    "name=Poki for Windows portable",
+    "version=$Version",
+    "commit=$Commit",
+    "built_at_utc=$builtAt",
+    "configuration=Release"
+) -Encoding ASCII
 $readme = @(
-    "Poki for Windows portable build $Version",
+    "Poki for Windows portable build $Version (commit $Commit)",
+    "Built at $builtAt UTC.",
     "No model weights are included. Import or download a compatible model inside Poki.",
     "No cloud inference is used unless the user selects it.",
     "Known limits: Poki.exe is built from source skeleton; check test results before use."
 ) -join "`r`n"
 Set-Content -Path (Join-Path $staging "README.txt") -Value $readme -Encoding UTF8
 
-$zip = Join-Path $root "dist/windows/Poki-portable-$Version-win-x64.zip"
+$zip = Join-Path $root "dist/windows/Poki-portable-$Version-$Commit-win-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -ErrorAction Stop
 $hash = (Get-FileHash -Algorithm SHA256 -Path $zip -ErrorAction Stop).Hash.ToLower()
 Set-Content -Path "$zip.sha256" -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding ASCII
 Write-Host "Portable ZIP: $zip"
+Write-Host "Version: $Version"
+Write-Host "Commit: $Commit"
 Write-Host "SHA256: $hash"

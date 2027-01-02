@@ -1,6 +1,6 @@
 # Windows development
 
-Status: evaluation done, foundation started, application `NOT_STARTED`.
+Status: evaluation done, source foundation started (`windows/`), application `NOT_BUILT`. `Poki.exe` does not exist yet.
 Target deliverable: `Poki.exe` (native Windows 10/11 x64), plus portable ZIP and optional
 installer. One repository only: `FwgKnight/poki-local`. The name is Poki everywhere.
 
@@ -53,17 +53,28 @@ it keeps Poki Setup and Poki as separate applications that share patterns, not a
 - Rationale: iOS diagnostics and the future Windows core must read and write the same records.
   These files are data only. They do not change iOS behavior.
 
+## Turn 2 source foundation (`windows/`)
+
+- `windows/poki-core`: Rust library with context profiles, recommended profile, `PressureGuard`,
+  and plain-request routing. 4 unit tests pass on Linux; not a Windows test.
+- `windows/poki-inference`: `InferenceProvider` trait, capabilities, memory report,
+  `UnavailableProvider` (explicit errors, never fake success), `MockProvider` for contract tests.
+  3 unit tests pass on Linux.
+- `windows/poki-app`: Tauri 2 skeleton (`productName` Poki, binary `poki.exe`), static status
+  page, status command. NOT_BUILT; tauri crates not fetched here.
+- `windows/scripts`: `build.ps1`, `test.ps1`, `package-portable.ps1` (portable ZIP + SHA256).
+  Never run on Windows yet.
+- Outside the `desktop/` workspace so `Cargo.lock` for upstream Poki Setup is not touched.
+
 ## Next implementation steps (in order)
 
-1. Create `desktop/poki-core` with pure Rust types and tests that mirror the JSON contracts.
-2. Add a minimal Tauri 2 app (`Poki.exe`) with chat window, model selection and diagnostics;
-   it must start with no model and no network.
-3. Add llama.cpp GGUF CPU inference in `desktop/poki-inference` behind a trait; no Ollama or
-   external server. Verify with a small Qwen GGUF on real Windows hardware.
+1. Build `windows/poki-app` on a real Windows PC and fix compile/launch issues.
+2. Add llama.cpp GGUF CPU inference in `windows/poki-inference` behind `InferenceProvider`;
+   no Ollama and no external server. Verify with a small Qwen GGUF on real Windows hardware.
+3. Add local chat, model import, streaming, cancellation, unload and diagnostics UI.
 4. Add Windows resource monitoring and memory-aware loading.
 5. Add Windows automation adapters (UI Automation first, coordinates only when verified).
-6. Packaging: PowerShell scripts for setup, build, test, package; portable ZIP; optional NSIS.
-   Product name `Poki`, executable `Poki.exe`; keep `Poki Setup` separate.
+6. Test the PowerShell scripts and the portable ZIP on a clean Windows PC.
 
 ## Acceptance criteria (not yet met)
 

@@ -115,6 +115,120 @@ struct LocalModelFileAudit: Equatable, Sendable {
     }
 }
 
+/// Compares two inference records for model, quantization, context, backend or build differences.
+/// It reports measurable differences only and does not claim causation.
+struct LocalInferenceComparison: Equatable, Sendable {
+    let firstID: UUID
+    let secondID: UUID
+    let outcomeChanged: Bool
+    let stageChanged: Bool
+    let elapsedDeltaSeconds: Double?
+    let firstOutputDeltaSeconds: Double?
+    let prefillDeltaSeconds: Double?
+    let tokensPerSecondDelta: Double?
+    let minimumHeadroomDeltaBytes: Double?
+    let first: LocalInferenceRecord
+    let second: LocalInferenceRecord
+
+    static func compare(_ first: LocalInferenceRecord, _ second: LocalInferenceRecord) -> Self {
+        func delta(_ a: Double?, _ b: Double?) -> Double? {
+            guard let a, let b, a.isFinite, b.isFinite else { return nil }
+            return b - a
+        }
+        return Self(
+            firstID: first.id, secondID: second.id,
+            outcomeChanged: first.outcome != second.outcome,
+            stageChanged: first.stage != second.stage,
+            elapsedDeltaSeconds: delta(first.elapsedSeconds, second.elapsedSeconds),
+            firstOutputDeltaSeconds: delta(first.firstOutputSeconds, second.firstOutputSeconds),
+            prefillDeltaSeconds: delta(first.prefillSeconds, second.prefillSeconds),
+            tokensPerSecondDelta: delta(first.tokensPerSecond, second.tokensPerSecond),
+            minimumHeadroomDeltaBytes: Double(second.minimumHeadroomBytes) - Double(first.minimumHeadroomBytes),
+            first: first, second: second
+        )
+    }
+
+    private static func signed(_ value: Double?, unit: String = "") -> String {
+        guard let value, value.isFinite else { return "not recorded" }
+        return String(format: "%+.2f%@", value, unit)
+    }
+
+    /// Plain words with sign and units; missing values say so instead of guessing.
+    var summary: String {
+        var lines: [String] = []
+        lines.append("First:  \(first.model) rev \(first.revision.prefix(12)) build \(first.build) \(first.route) \(first.outcome.rawValue) stage \(first.stage.rawValue)")
+        lines.append("Second: \(second.model) rev \(second.revision.prefix(12)) build \(second.build) \(second.route) \(second.outcome.rawValue) stage \(second.stage.rawValue)")
+        lines.append("Outcome changed: \(outcomeChanged ? "yes" : "no")")
+        lines.append("Stage changed: \(stageChanged ? "yes" : "no")")
+        lines.append("Elapsed: \(Self.signed(elapsedDeltaSeconds, unit: " s"))")
+        lines.append("First output: \(Self.signed(firstOutputDeltaSeconds, unit: " s"))")
+        lines.append("Prefill: \(Self.signed(prefillDeltaSeconds, unit: " s"))")
+        lines.append("Speed: \(Self.signed(tokensPerSecondDelta, unit: " tok/s"))")
+        lines.append("Lowest headroom: \(Self.signed(minimumHeadroomDeltaBytes / 1_048_576, unit: " MiB"))")
+        if let profile1 = first.contextProfile, let profile2 = second.contextProfile, profile1 != profile2 {
+            lines.append("Context profile: \(profile1) -> \(profile2)")
+        }
+        lines.append("Differences are measurements, not proof of cause.")
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Metadata-only diagnostics bundle. Conversations, prompts, replies, screenshots, screen text,
+/// tool arguments and credentials are not parameters of this function, so they cannot be included
+/// by default or by accident.
+struct LocalDiagnosticsBundle: Equatable, Sendable {
+    static let formatVersion = 1
+
+    static func text(device: String, appBuild: String,
+                     model: String, revision: String, fileAudit: LocalModelFileAudit,
+                     history: LocalInferenceHistory,
+                     validations: [LocalModelValidationRecord],
+                     trace: [String], now: Date = Date()) -> String {
+        let iso = ISO8601DateFormatter()
+        var lines: [String] = []
+        lines.append("Poki diagnostics bundle")
+        lines.append("Format: \(formatVersion)")
+        lines.append("Generated: \(iso.string(from: now))")
+        lines.append("App build: \(appBuild)")
+        lines.append("Device: \(device)")
+        lines.append("Model: \(model) revision=\(revision) filesComplete=\(fileAudit.complete) matchingFiles=\(fileAudit.matchingFiles)/\(fileAudit.totalFiles)")
+        lines.append("Context profiles: " + LocalContextProfile.allCases.map { "\($0.rawValue)=\($0.inputTokenLimit)" }.joined(separator: ", "))
+        lines.append("")
+        lines.append("== Error summary ==")
+        var counts: [String: Int] = [:]
+        for record in history.records where record.outcome != .succeeded && record.outcome != .running {
+            let kind = LocalInferenceErrorKind.classify(failureCode: record.failureCode)
+            counts[kind.rawValue, default: 0] += 1
+        }
+        if counts.isEmpty {
+            lines.append("No failed, refused, interrupted or cancelled records.")
+        } else {
+            for key in counts.keys.sorted() {
+                lines.append("\(key): \(counts[key] ?? 0)")
+            }
+        }
+        lines.append("")
+        lines.append("== Inference telemetry (CSV) ==")
+        lines.append(history.csv())
+        lines.append("== Inference records (JSON) ==")
+        if let json = try? history.export(), let text = String(data: json, encoding: .utf8) {
+            lines.append(text)
+        }
+        lines.append("")
+        lines.append("== Model validations ==")
+        if validations.isEmpty { lines.append("None") }
+        for validation in validations {
+            lines.append("\(iso.string(from: validation.date)) model=\(validation.model) rev=\(validation.revision.prefix(12)) build=\(validation.build) checks=\(validation.passedChecks)/\(validation.requestedChecks) tool=\(validation.toolCheck) outcome=\(validation.outcome)")
+        }
+        lines.append("")
+        lines.append("== Trace (metadata only) ==")
+        lines.append(trace.isEmpty ? "No trace events." : trace.joined(separator: "\n"))
+        lines.append("")
+        lines.append("Excluded by default: conversations, prompts, replies, screenshots, screen text, tool arguments, credentials.")
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
 /// Bounded CSV export of numerical inference telemetry. Metadata only.
 extension LocalInferenceHistory {
     static let csvHeader = "id,model,revision,build,route,stage,outcome,failure_code,context_profile,started,elapsed_seconds,first_output_seconds,prompt_tokens,generated_tokens,prefill_seconds,decode_seconds,tokens_per_second,minimum_headroom_bytes,peak_mlx_bytes,maximum_thermal_state,recovery_steps"

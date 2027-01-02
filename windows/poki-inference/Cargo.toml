@@ -1,0 +1,9 @@
+[package]
+name = "poki-inference"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Project Poki inference provider trait and backend placeholders for the Windows edition."
+publish = false
+
+[dependencies]

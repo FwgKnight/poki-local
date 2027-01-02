@@ -1,0 +1,21 @@
+[package]
+name = "poki-windows"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Project Poki native Windows shell (Tauri 2 skeleton). Status: NOT_BUILT."
+publish = false
+
+[[bin]]
+name = "poki"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+poki-core = { path = "../../poki-core" }
+poki-inference = { path = "../../poki-inference" }

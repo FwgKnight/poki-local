@@ -359,8 +359,14 @@ final class BacktapeModel {
     /// Bounded smoke test of real weights, then a native-tool candidate, without dispatching it.
     /// This is not a certification of phone control. Results are keyed to the revision in the trace.
     @MainActor
-    func isolationReport() async -> String {
+    func isolationReport(stage: LocalInferenceIsolationStage? = nil) async -> String {
         guard ready, Self.supported, fileAudit.complete else { return "Download a complete supported model first." }
+        if let stage {
+            let check = await LocalInferenceIsolation.runSingle(stage: stage, choice: choice, folder: folder) { check in
+                AppLog.shared.localEvent("Isolation \(check.stage.rawValue): \(check.status.rawValue); \(check.detail)")
+            }
+            return LocalInferenceIsolation.reportText([check])
+        }
         let results = await LocalInferenceIsolation.run(choice: choice, folder: folder) { check in
             AppLog.shared.localEvent("Isolation \(check.stage.rawValue): \(check.status.rawValue); \(check.detail)")
         }

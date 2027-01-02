@@ -1,0 +1,15 @@
+{
+  "name": "poki-windows",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Project Poki for Windows (Tauri 2 skeleton). Status: NOT_BUILT.",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4"
+  }
+}

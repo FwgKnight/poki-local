@@ -32,6 +32,15 @@ final class AppLog {
     var inferenceRecords: [LocalInferenceRecord] { inferenceHistory.records }
     var inferenceHistoryJSON: String { (try? inferenceHistory.export()).map { String(decoding: $0, as: UTF8.self) } ?? "" }
     var inferenceHistoryCSV: String { inferenceHistory.csv() }
+    var diagnosticsBundleText: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let build = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
+        let model = BacktapeModel.shared
+        return LocalDiagnosticsBundle.text(device: BacktapeModel.deviceSummary, appBuild: build,
+                                           model: model.choice.name, revision: model.choice.revision,
+                                           fileAudit: model.fileAudit, history: inferenceHistory,
+                                           validations: validations, trace: durableTrace)
+    }
     var inferenceReportText: String {
         let info = Bundle.main.infoDictionary ?? [:]
         let build = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"

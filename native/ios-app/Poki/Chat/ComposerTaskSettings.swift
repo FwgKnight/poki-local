@@ -323,6 +323,7 @@ private struct ChatTraceView: View {
     @State private var log = AppLog.shared
     @State private var validation: Task<Void, Never>?
     @State private var isolation: Task<Void, Never>?
+    @State private var isolationStage = "all"
     @State private var isolationResult = "Not run this session"
     @State private var validationResult = "Not tested this session"
     @State private var repetitions = 1
@@ -368,14 +369,21 @@ private struct ChatTraceView: View {
                     Text("Use /chat for lightweight conversation or /act for phone tasks. Validation tests chat and tool-call format without executing a tool.").font(.caption)
                 }
                 Section("Inference isolation") {
-                    Text("Runs the 12 diagnostic stages in order: config, tokenizer, real token count, weights, allocation, prefill, single token, multi token, GPU sync, decode, streaming, unload. No tools or network.").font(.caption)
+                    Text("Runs the 12 diagnostic stages in order, or one stage alone: config, tokenizer, real token count, weights, allocation, prefill, single token, multi token, GPU sync, decode, streaming, unload. No tools or network.").font(.caption)
+                    Picker("Isolation stage", selection: $isolationStage) {
+                        Text("All stages").tag("all")
+                        ForEach(LocalInferenceIsolationStage.allCases, id: \.rawValue) { stage in
+                            Text(stage.rawValue).tag(stage.rawValue)
+                        }
+                    }.disabled(isolation != nil)
                     if isolation != nil {
                         Button("Cancel isolation", role: .cancel) { isolation?.cancel() }
                     } else {
-                        Button("Run inference isolation") {
+                        Button(isolationStage == "all" ? "Run inference isolation" : "Run stage \(isolationStage)") {
                             isolationResult = "Testing locally…"
+                            let stage = isolationStage == "all" ? nil : LocalInferenceIsolationStage(rawValue: isolationStage)
                             isolation = Task { @MainActor in
-                                isolationResult = await BacktapeModel.shared.isolationReport()
+                                isolationResult = await BacktapeModel.shared.isolationReport(stage: stage)
                                 isolation = nil
                             }
                         }.disabled(!BacktapeModel.shared.ready)

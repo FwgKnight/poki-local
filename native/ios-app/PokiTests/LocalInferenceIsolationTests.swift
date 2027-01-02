@@ -18,9 +18,13 @@ final class LocalInferenceIsolationTests: XCTestCase {
         let weights: Int64 = 1_700 * Int64(MiB)
         // Not enough headroom even to load.
         XCTAssertNil(LocalInferencePolicy.recommendedProfile(headroom: 700 * MiB, weightBytes: weights, alreadyLoaded: false))
-        // Load fits, but only the minimal profile fits afterwards (400 MiB left above weights).
-        let minimalOnly = UInt64(weights) + LocalInferencePolicy.loadReserve + 400 * MiB
-        XCTAssertEqual(LocalInferencePolicy.recommendedProfile(headroom: minimalOnly, weightBytes: weights, alreadyLoaded: false), .minimal)
+        // A cold load needs weights + 768 MiB, so the smallest cold choice is balanced.
+        let coldMinimum = UInt64(weights) + LocalInferencePolicy.loadReserve
+        XCTAssertEqual(LocalInferencePolicy.recommendedProfile(headroom: coldMinimum, weightBytes: weights, alreadyLoaded: false), .balanced)
+        // Already loaded: smaller profiles are reachable when headroom is tight.
+        XCTAssertEqual(LocalInferencePolicy.recommendedProfile(headroom: 400 * MiB, weightBytes: weights, alreadyLoaded: true), .minimal)
+        XCTAssertEqual(LocalInferencePolicy.recommendedProfile(headroom: 520 * MiB, weightBytes: weights, alreadyLoaded: true), .conservative)
+        XCTAssertEqual(LocalInferencePolicy.recommendedProfile(headroom: 900 * MiB, weightBytes: weights, alreadyLoaded: true), .balanced)
         // Plenty of headroom selects the largest profile.
         XCTAssertEqual(LocalInferencePolicy.recommendedProfile(headroom: 5_000 * MiB, weightBytes: weights, alreadyLoaded: true), .extended)
     }

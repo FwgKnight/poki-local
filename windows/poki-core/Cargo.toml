@@ -1,0 +1,9 @@
+[package]
+name = "poki-core"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Project Poki platform-independent core: context profiles, memory pressure guard and request routing."
+publish = false
+
+[dependencies]

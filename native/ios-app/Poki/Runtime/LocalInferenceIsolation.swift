@@ -265,6 +265,139 @@ enum LocalInferenceIsolation {
         #endif
     }
 
+    /// Runs one stage alone. Earlier stages run only as hidden setup where the stage needs them.
+    /// The returned check describes only the requested stage.
+    static func runSingle(stage: LocalInferenceIsolationStage, choice: BacktapeModel.Choice, folder: URL,
+                          prompt: String = defaultPrompt,
+                          tokenLimit: Int = LocalInferencePolicy.maximumInputTokens,
+                          onStage: (@MainActor (LocalInferenceCheck) -> Void)? = nil) async -> LocalInferenceCheck {
+        var started = Date()
+        func finished(_ status: LocalInferenceCheckStatus, _ detail: String) -> LocalInferenceCheck {
+            let check = LocalInferenceCheck(stage: stage, status: status, detail: detail,
+                                            elapsedSeconds: max(0, Date().timeIntervalSince(started)),
+                                            headroomBytes: BacktapeModel.headroom,
+                                            peakMLXBytes: BacktapeModel.peakMLXBytes)
+            onStage?(check)
+            return check
+        }
+
+        if stage == .configParse {
+            do {
+                let data = try Data(contentsOf: folder.appendingPathComponent("config.json"))
+                let config = LocalModelConfigCheck.inspect(data)
+                if config.valid {
+                    let quant = config.quantized ? "quantized" : "unquantized"
+                    return finished(.passed, "model_type=\(config.modelType ?? "?") hidden=\(config.hiddenSize ?? 0) layers=\(config.numLayers ?? 0) \(quant)")
+                }
+                return finished(.failed, config.problems.joined(separator: "; "))
+            } catch {
+                return finished(.failed, "config.json unreadable")
+            }
+        }
+
+        #if canImport(MLXLLM)
+        if stage == .tokenizerLoad {
+            do {
+                _ = try await BacktapeTokenizerLoader(inputTokenLimit: tokenLimit).load(from: folder)
+                return finished(.passed, "Tokenizer loaded")
+            } catch {
+                return finished(.failed, "Tokenizer load failed: \(String(reflecting: type(of: error)))")
+            }
+        }
+        if stage == .tokenization || stage == .decode {
+            let tokenizer: any MLXLMCommon.Tokenizer
+            let ids: [Int]
+            do {
+                tokenizer = try await BacktapeTokenizerLoader(inputTokenLimit: tokenLimit).load(from: folder)
+                ids = tokenizer.encode(text: prompt, addSpecialTokens: true)
+            } catch {
+                return finished(.failed, "Tokenizer prerequisite failed: \(String(reflecting: type(of: error)))")
+            }
+            if stage == .tokenization {
+                if ids.isEmpty { return finished(.failed, "Tokenizer returned 0 tokens for the test prompt") }
+                if ids.count > tokenLimit { return finished(.failed, "Real token count \(ids.count) exceeds limit \(tokenLimit)") }
+                return finished(.passed, "Real token count \(ids.count) tokens (limit \(tokenLimit))")
+            }
+            started = Date()
+            if ids.isEmpty { return finished(.failed, "Tokenizer prerequisite returned 0 tokens") }
+            let decoded = tokenizer.decode(tokenIds: ids, skipSpecialTokens: true)
+            if decoded.isEmpty { return finished(.failed, "Decoding \(ids.count) tokens returned empty text") }
+            return finished(.passed, "Decoded \(decoded.count) characters from \(ids.count) tokens")
+        }
+
+        if ProcessInfo.processInfo.thermalState == .critical {
+            return finished(.failed, "Thermal state is critical; weight load refused")
+        }
+        let beforeLoad = BacktapeModel.headroom
+        started = Date()
+        var container: ModelContainer?
+        do {
+            container = try await LLMModelFactory.shared.loadContainer(from: folder,
+                using: BacktapeTokenizerLoader(inputTokenLimit: tokenLimit))
+        } catch {
+            return finished(.failed, "Weight load failed: \(String(reflecting: type(of: error)))")
+        }
+        guard let loaded = container else { return finished(.failed, "Weight load returned no container") }
+
+        switch stage {
+        case .weightLoad:
+            return finished(.passed, "Weights loaded; headroom \(BacktapeModel.headroom / 1_048_576) MiB of \(beforeLoad / 1_048_576) MiB before load")
+        case .tensorAllocation:
+            let peak = BacktapeModel.peakMLXBytes ?? 0
+            if BacktapeModel.headroom >= LocalInferencePolicy.minimumHeadroom {
+                return finished(.passed, "MLX peak \(peak / 1_048_576) MiB; headroom \(BacktapeModel.headroom / 1_048_576) MiB")
+            }
+            return finished(.failed, "Headroom \(BacktapeModel.headroom / 1_048_576) MiB fell below the safety reserve")
+        case .prefill, .singleToken, .multiToken, .gpuSync, .streaming:
+            let maxTokens = (stage == .multiToken || stage == .streaming) ? 8 : 1
+            started = Date()
+            do {
+                let outcome = try await stream(container: loaded, prompt: prompt, maxTokens: maxTokens)
+                switch stage {
+                case .prefill:
+                    return finished(outcome.sawInfo ? .passed : .failed,
+                                    outcome.sawInfo ? "Prefill completed; \(outcome.info)" : "No prefill timing info reported")
+                case .singleToken:
+                    return finished(outcome.chunks > 0 ? .passed : .failed,
+                                    outcome.chunks > 0 ? "Single-token generation returned \(outcome.chunks) chunk(s)" : "No output token produced for maxTokens=1; \(outcome.info)")
+                case .multiToken:
+                    return finished(outcome.sawInfo && outcome.chunks > 0 ? .passed : .failed,
+                                    outcome.chunks > 0 ? "Multi-token generation; \(outcome.info)" : "Multi-token generation returned no output; \(outcome.info)")
+                case .gpuSync:
+                    #if canImport(MLX)
+                    MLX.Memory.clearCache()
+                    #endif
+                    return finished(.passed, "Session synchronize/clear and MLX cache clear completed")
+                case .streaming:
+                    return finished(outcome.chunks > 0 ? .passed : .failed,
+                                    outcome.chunks > 0 ? "Received \(outcome.chunks) streaming chunks" : "No streaming chunks received")
+                default:
+                    return finished(.failed, "Unexpected stage")
+                }
+            } catch {
+                return finished(.failed, "Stage failed: \(String(reflecting: type(of: error)))")
+            }
+        case .unload:
+            container = nil
+            #if canImport(MLX)
+            MLX.Memory.clearCache()
+            #endif
+            started = Date()
+            let after = BacktapeModel.headroom
+            if after >= beforeLoad {
+                return finished(.passed, "Cache cleared; headroom recovered to \(after / 1_048_576) MiB (was \(beforeLoad / 1_048_576) MiB before load)")
+            } else if after >= LocalInferencePolicy.minimumHeadroom {
+                return finished(.passed, "Cache cleared; headroom \(after / 1_048_576) MiB stays above reserve (before load \(beforeLoad / 1_048_576) MiB)")
+            }
+            return finished(.failed, "Headroom did not recover: \(after / 1_048_576) MiB after unload")
+        case .configParse, .tokenizerLoad, .tokenization, .decode:
+            return finished(.failed, "Unexpected stage")
+        }
+        #else
+        return finished(.unsupported, "MLX is not available in this build")
+        #endif
+    }
+
     private static func skipped(_ stages: [LocalInferenceIsolationStage],
                                 in results: inout [LocalInferenceCheck],
                                 _ onStage: (@MainActor (LocalInferenceCheck) -> Void)?) {

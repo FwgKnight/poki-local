@@ -107,5 +107,41 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertGreaterEqual(len(re.findall(r'func test\w+\(', tests)), 8)
 
 
+    def test_per_stage_isolation_and_diagnostics_center(self):
+        isolation = (APP / 'Runtime/LocalInferenceIsolation.swift').read_text()
+        self.assertIn('static func runSingle(stage: LocalInferenceIsolationStage', isolation)
+        model = (APP / 'History/BacktapeModel.swift').read_text()
+        self.assertIn('func isolationReport(stage: LocalInferenceIsolationStage? = nil)', model)
+        self.assertIn('LocalInferenceIsolation.runSingle(stage: stage', model)
+        settings = (APP / 'Chat/ComposerTaskSettings.swift').read_text()
+        self.assertIn('Picker("Isolation stage"', settings)
+        center = (APP / 'Debug/AdvancedDiagnosticsView.swift').read_text()
+        for expected in ('Error taxonomy', 'Compare two records', 'Export diagnostics bundle', 'diagnosticsBundleText'):
+            self.assertIn(expected, center)
+        diagnostics = (APP / 'Runtime/LocalInferenceDiagnostics.swift').read_text()
+        self.assertIn('struct LocalInferenceComparison', diagnostics)
+        self.assertIn('struct LocalDiagnosticsBundle', diagnostics)
+        self.assertNotIn('conversations: [', diagnostics.split('struct LocalDiagnosticsBundle')[1].split('/// Bounded CSV')[0])
+        view = (APP / 'Debug/DiagnosticsView.swift').read_text()
+        self.assertIn('AdvancedDiagnosticsView()', view)
+        tests = (ROOT / 'native/ios-app/PokiTests/AdvancedDiagnosticsTests.swift').read_text()
+        self.assertGreaterEqual(len(re.findall(r'func test\w+\(', tests)), 6)
+
+    def test_windows_foundation_sources_only(self):
+        readme = (ROOT / 'windows/README.md').read_text()
+        self.assertIn('NOT_BUILT', readme)
+        trait = (ROOT / 'windows/poki-inference/src/lib.rs').read_text()
+        for expected in ('pub trait InferenceProvider', 'UnavailableProvider', 'MockProvider', 'InferenceError::NotAvailable'):
+            self.assertIn(expected, trait)
+        core = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        for expected in ('enum ContextProfile', 'struct PressureGuard', 'fn recommended_profile', 'fn plain_request'):
+            self.assertIn(expected, core)
+        self.assertTrue((ROOT / 'windows/poki-app/src-tauri/tauri.conf.json').exists())
+        self.assertTrue((ROOT / 'windows/poki-app/src-tauri/src/main.rs').exists())
+        self.assertTrue((ROOT / 'windows/scripts/build.ps1').exists())
+        self.assertTrue((ROOT / 'windows/scripts/test.ps1').exists())
+        self.assertTrue((ROOT / 'windows/scripts/package-portable.ps1').exists())
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

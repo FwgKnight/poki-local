@@ -10,6 +10,13 @@ struct DiagnosticsView: View {
 
     var body: some View {
         Form {
+            Section {
+                NavigationLink {
+                    AdvancedDiagnosticsView()
+                } label: {
+                    Label("Advanced Diagnostics Center", systemImage: "stethoscope")
+                }
+            }
             if model.computerPrepared {
                 Text("Connection checks are off while using computer preparation.")
                     .settingsFooter()

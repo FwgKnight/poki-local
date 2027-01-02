@@ -48,9 +48,23 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 
 ## KI-006 Windows edition does not exist yet
 
-- Status: `NOT_STARTED` (evaluation and shared contracts done).
+- Status: `NOT_STARTED` application (source foundation `IMPLEMENTED_UNVERIFIED`, `NOT_BUILT`).
 - The existing `desktop/` app is Poki Setup, an iPhone signing companion. It is not the Windows
   Poki chat edition and does not provide local inference.
+- `windows/` holds `poki-core`, `poki-inference` (trait, unavailable and mock providers),
+  a Tauri 2 skeleton and PowerShell scripts. Rust unit tests pass on Linux only.
+- No `Poki.exe` exists until a real Windows build runs.
+
+## KI-008 Approved workflow regression step runs long (read-only)
+
+- Status: `EXTERNAL_VALIDATION_PENDING`.
+- Run `53237023881`, job `165026955251`, step 7 "Fork-specific regression tests" started
+  2027-01-02T11:15:39Z and was still running at the last check; steps 8-10 pending.
+- Job logs need repository admin rights and returned HTTP 403 without a token, so the exact
+  hang point is not known. Do not edit the workflow while the run is active.
+- Likely areas to check after it ends: `xcrun simctl bootstatus "$UDID" -b`, `xcodebuild test`
+  with ad-hoc signing on an iOS 27.2 simulator, and the test host waiting without a timeout.
+  GitHub's default job timeout (6 h) is the only bound because custom timeouts are prohibited.
 
 ## KI-007 Physical-device gates
 

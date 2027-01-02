@@ -12,10 +12,15 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 9 tests, OK (exit 0) on 2027-01-02 |
-| JSON contracts parse check | Python `json.load` of `shared/contracts/*.json` | 5 files valid (exit 0) on 2027-01-02 |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 11 tests, OK (exit 0) on 2027-01-02 (turn 2) |
+| JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 8 files valid (exit 0) on 2027-01-02 |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 4 passed, 0 failed (Linux only) |
+| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 3 passed, 0 failed (Linux only) |
+| `desktop/` workspace metadata | `cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml` | exit 0 (workspace untouched) |
 
-No Swift compile, no Xcode test, no device run, no Windows run was possible here.
+No Swift compile, no Xcode test, no device run, no Windows run was possible here. The Rust
+tests ran on Linux and are not Windows tests. The Tauri shell was not compiled because it needs
+tauri crates and a real Windows build.
 
 ## Swift test suites (`native/ios-app/PokiTests/`)
 
@@ -25,10 +30,13 @@ Existing suites gated by `.github/workflows/poki-local-approved.yml` (counts mus
 - `ModelUsesTests` (12)
 - `InstalledAppFreshnessTests` (5)
 
-New in this batch: `LocalInferenceIsolationTests` (9 pure tests: context profiles, recommended
+Added in turn 1: `LocalInferenceIsolationTests` (9 pure tests: context profiles, recommended
 profile, pressure guard, config inspection, CSV and text export, error taxonomy, stage order,
-legacy record decoding). It is not in the workflow filter yet. Add it to the workflow only after
-the active run ends and with owner awareness, because the workflow checks suite counts.
+legacy record decoding).
+Added in turn 2: `AdvancedDiagnosticsTests` (6 pure tests: comparison deltas, missing values,
+bundle sections and error summary, explicit exclusions, taxonomy coverage).
+Neither suite is in the workflow filter yet. Add them to the workflow only after the active run
+ends and with owner awareness, because the workflow checks suite counts.
 
 Other checks documented by upstream: `npm test` (root Node tests), `cargo test` for `desktop/`
 and `native/launcher/`, `swift test --package-path native/ios/PokiCore`.

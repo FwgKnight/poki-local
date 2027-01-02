@@ -552,6 +552,14 @@ final class BacktapeModel {
             #endif
         }
         let started = Date()
+        // First-token timing breakdown (turn 11), off unless the flag is on. Same work, extra marks.
+        let timeline: LocalInferenceTimelineRecorder? = LocalInferenceTimelineRecorder.flagEnabled() ? LocalInferenceTimelineRecorder(cold: loaded?.revision != revision) : nil
+        timeline?.mark(.modelLoadStart)
+        defer {
+            guard let timeline else { return }
+            timeline.mark(.generationEnd)
+            AppLog.shared.localEvent("MLX timeline: \(timeline.summary().line)")
+        }
         let monitor = Task { @MainActor in
             var samples = 0
             var minimum = Self.headroom
@@ -591,7 +599,9 @@ final class BacktapeModel {
                 loaded = nil
                 AppLog.shared.inferenceUpdate(runID, stage: .loading)
                 AppLog.shared.localEvent("MLX: loading weights; \(Self.resources)")
+                timeline?.mark(.weightLoadStart)
                 model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit))
+                timeline?.mark(.weightLoadEnd)
                 // Switched or removed while it loaded: these weights are not the picked model's.
                 try Task.checkCancellation()
                 guard epoch == asked, choice.revision == revision, ready else {
@@ -600,6 +610,7 @@ final class BacktapeModel {
                 loaded = (revision, model)
                 AppLog.shared.localEvent("MLX: weights loaded; \(Self.resources)")
             }
+            timeline?.mark(.modelLoadEnd)
             AppLog.shared.inferenceUpdate(runID, stage: .weightsLoaded, headroom: Self.headroom,
                                           thermal: ProcessInfo.processInfo.thermalState.rawValue, peakMLXBytes: Self.peakMLXBytes)
             guard Self.headroom >= LocalInferencePolicy.minimumHeadroom else {
@@ -612,6 +623,7 @@ final class BacktapeModel {
             AppLog.shared.inferenceUpdate(runID, stage: .preparingTemplate)
             AppLog.shared.localEvent("MLX: generation started; \(Self.resources)")
             let generation = Task.detached(priority: .utility) { () throws -> String in
+                timeline?.mark(.templateRenderStart)
                 let session = ChatSession(
                     model,
                     instructions: instructions,
@@ -627,11 +639,13 @@ final class BacktapeModel {
                 var rejected = false
                 do {
                     try Task.checkCancellation()
+                    timeline?.mark(.prefillStart)
                     for try await item in session.streamDetails(to: text) {
                         try Task.checkCancellation()
                         if first, item.chunk != nil || item.toolCall != nil || item.rejectedToolCall != nil {
                             first = false
                             let elapsed = Date().timeIntervalSince(generationStart)
+                            timeline?.mark(.firstToken)
                             await MainActor.run {
                                 AppLog.shared.inferenceUpdate(runID, stage: .firstOutput, firstOutputSeconds: elapsed)
                                 AppLog.shared.localEvent("MLX: first output, elapsed=\(elapsed)s")
@@ -651,6 +665,7 @@ final class BacktapeModel {
                             rejected = true
                             if trace { await MainActor.run { AppLog.shared.trace("MLX: rejected native tool-call event") } }
                         case .info(let info):
+                            timeline?.notePrefill(seconds: info.promptTime)
                             await MainActor.run {
                                 AppLog.shared.inferenceUpdate(runID, stage: .decoding,
                                     promptTokens: info.totalPromptTokenCount, generatedTokens: info.generationTokenCount,

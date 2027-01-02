@@ -56,6 +56,13 @@ final class PiLoop {
             || slug.hasPrefix("gpt-5-nano") || slug.hasPrefix("gpt-4o-mini")
     }
 
+    /// The reasoning setting sent for this model and thinking level, for metadata diagnostics.
+    nonisolated static func reasoningSetting(for model: Model, thinkingLevel: PiSwiftAgent.ThinkingLevel) -> String {
+        if isFastNoThinkingOpenAIModel(model.id), thinkingLevel == .off { return "none" }
+        if !model.reasoning || thinkingLevel == .off { return "off" }
+        return String(describing: thinkingLevel)
+    }
+
     nonisolated static func defaultThinkingLevel(for model: Model) -> PiSwiftAgent.ThinkingLevel {
         if !model.reasoning || isFastNoThinkingOpenAIModel(model.id) {
             return .off
@@ -585,13 +592,22 @@ final class PiLoop {
                 if provider.signsIn, model.provider == "openai-codex" {
                     options.httpClient = ChatGPTAccount.ResponsesClient(transport: DefaultProviderHTTPClient(env: options.env))
                 }
+                let baseClient = options.httpClient ?? DefaultProviderHTTPClient(env: options.env)
+                // Metadata-only cloud diagnostics: provider, requested and served model, reasoning
+                // setting, and usage figures when the provider reports them. Bytes are unchanged.
+                let cloudDiagnostic = CloudDiagnosticHTTPClient(
+                    providerName: provider == .chatgpt ? "ChatGPT (Codex sign-in)" : provider.rawValue,
+                    requestedModel: model.id,
+                    reasoningSetting: Self.reasoningSetting(for: model, thinkingLevel: effectiveThinkingLevel),
+                    underlying: baseClient
+                )
                 let diagnosticClient = LocalModelDiagnosticHTTPClient(
                     flow: "chat",
                     provider: provider.rawValue,
                     model: model.id,
                     apiKey: options.apiKey,
                     storage: .live,
-                    underlying: options.httpClient ?? DefaultProviderHTTPClient(env: options.env)
+                    underlying: cloudDiagnostic
                 )
                 diagnosticClientBox.set(diagnosticClient)
                 options.httpClient = diagnosticClient

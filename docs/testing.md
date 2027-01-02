@@ -175,3 +175,18 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - `python3 scripts/check-local-inference-source.py` has 34 structural tests, including the turn-10
   check for engine, router, ChatModel order, transport interception, builder schema, shared
   vectors, Rust engine/CLI, Swift test names and docs.
+
+
+## Turn 11: cloud diagnostics and first-token timing
+
+- `CloudRequestDiagnosticsTests` (6 tests, Swift, not compiled here): report keeps provider,
+  requested model, provider-reported served model, reasoning setting and usage figures; missing
+  served model falls back to requested model; missing usage says "not reported"; SSE parser reads
+  only completed metadata and never reply text; local-only mode refuses every cloud provider; fast
+  no-thinking models report `none`, reasoning models default to `low`, off reports `off`.
+- `LocalInferenceTimingsTests` (5 tests, Swift, not compiled here): all 16 required stages exist;
+  prefill (17.69 s fixture) is reported separately from weight loading; missing marks report n/a;
+  cold vs warm report includes both timelines and deltas; flag defaults off.
+- `python3 scripts/check-local-inference-source.py` has 35 structural tests, including turn 11
+  checks for audit doc, diagnostics wiring, timing marks, flag default, tests and docs.
+- Cloud audit sources and quotes are in `docs/cloud-models-audit.md` (accessed 2027-01-02).

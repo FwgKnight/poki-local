@@ -819,5 +819,49 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('math-vectors.json', docs)
 
 
+    def test_turn11_cloud_audit_diagnostics_and_timing(self):
+        docs = (ROOT / 'docs/cloud-models-audit.md').read_text()
+        for expected in ('GPT-6.2 Sol Instant', 'gpt-6.2-sol', 'developers.openai.com/api/docs/models/gpt-6.2-sol',
+                         'github' if False else 'help.openai.com/en/articles/20001542',
+                         'help.openai.com/en/articles/20001410', 'Not officially stated', 'No new cloud model was added',
+                         'LocalOnlyGate.refusal', 'ModelKeys.swift:100-105', 'ModelCatalog.swift:462-474'):
+            self.assertIn(expected, docs)
+        diag = (APP / 'Chat/CloudRequestDiagnostics.swift').read_text()
+        for expected in ('struct CloudUsage', 'struct CloudRequestReport', 'requestedModel', 'servedModel',
+                         'reasoningSetting', 'CloudDiagnosticHTTPClient', 'completionPayload', 'stores prompts'):
+            self.assertIn(expected, diag)
+        loop = (APP / 'Chat/PiLoop.swift').read_text()
+        for expected in ('CloudDiagnosticHTTPClient(', 'reasoningSetting(for:', 'ChatGPT (Codex sign-in)'):
+            self.assertIn(expected, loop)
+        oa = (APP / 'Chat/OpenAIClient.swift').read_text()
+        self.assertIn('CloudRequestDiagnostics.record(', oa)
+        timing = (APP / 'Runtime/LocalInferenceTimings.swift').read_text()
+        for expected in ('case modelLoadStart', 'case tokenizerLoadStart', 'case weightLoadStart',
+                         'case backendInitStart', 'case warmupStart', 'case templateRenderStart',
+                         'case prefillStart', 'case prefillEnd', 'case firstToken', 'case generationEnd',
+                         'struct LocalTimingSummary', 'struct LocalColdWarmReport', 'coldWarm(input:',
+                         'flagKey = "poki.local.timing.splitFirstToken"', 'defaults.bool(forKey: flagKey)'):
+            self.assertIn(expected, timing)
+        backtape = (ROOT / 'native/ios-app/Poki/History/BacktapeModel.swift').read_text()
+        for expected in ('LocalInferenceTimelineRecorder.flagEnabled()', 'timeline?.mark(.weightLoadStart)',
+                         'timeline?.mark(.firstToken)', 'timeline?.notePrefill(seconds: info.promptTime)',
+                         'MLX timeline:'):
+            self.assertIn(expected, backtape)
+        tests = (ROOT / 'native/ios-app/PokiTests/CloudRequestDiagnosticsTests.swift').read_text()
+        for name in ('LocalInferenceTimingsTests', 'CloudRequestDiagnosticsTests',
+                     'testEveryRequiredStageIsDistinct', 'testRecorderSeparatesPrefillFromFirstRunLoad',
+                     'testColdWarmComparisonReportsBothRunsAndDeltas',
+                     'testFlagDefaultsOffAndBenchmarkLabExposesColdWarm',
+                     'testReportRecordsRequestedAndServedModelReasoningAndUsage',
+                     'testSSEParserExtractsCompletedResponseMetadataAndIgnoresContent',
+                     'testLocalOnlyModeStillBlocksEveryCloudProvider',
+                     'testReasoningSettingReflectsFastNoThinkingAndDefault'):
+            self.assertIn(name, tests)
+        known = (ROOT / 'docs/known-issues.md').read_text()
+        self.assertIn('KI-023', known)
+        status = (ROOT / 'docs/development-status.md').read_text()
+        self.assertIn('Turn 11', status)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

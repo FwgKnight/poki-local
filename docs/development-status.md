@@ -109,3 +109,13 @@ Owner on-device evidence (iPhone 16 Pro Max, iOS 27.2.1, signed IPA): `14 x 93?`
 | Math benchmark in validation suite, raw vs tool-assisted separated | IMPLEMENTED_UNVERIFIED | `LocalMathBenchmark` with 8 cases and `MathAccuracyReport` fields `rawCorrect/rawTotal` and `assistedCorrect/assistedTotal`, never merged; Swift tests use raw model answers (1292) vs engine answers and assert separate counts; real model runs still need iPhone |
 | Fresh-chat budget overflow fixed by routing | IMPLEMENTED_UNVERIFIED | The engine answers before any prompt builder runs; bounded rebuild path from turn 9 is unchanged; unit tests and source check assert the route precedes `plainRequest` |
 | Swift compile proof | NOT PROVEN | Run `53307500849` (old head `ee337330`, before turns 9 and 10) still in progress on step 7 since 14:17 UTC; no new run dispatched |
+
+
+## Turn 11: cloud audit, cloud diagnostics, first-token timing source only (NOT compiled)
+
+| Item | Status | Evidence and gaps |
+| --- | --- | --- |
+| Compile new Swift code (turns 9 and 10) | NOT STARTED | Run `53307500849` (older head `ee337330`) is still `in_progress` on step 7; no new run dispatched |
+| ChatGPT "GPT-6.2 Sol Instant" audit | AUDIT COMPLETE | `docs/cloud-models-audit.md`; official OpenAI docs list `gpt-6.2-sol`, not an Instant model id; Instant is a ChatGPT app mode; no cloud model added, no paid API use |
+| Cloud request diagnostics | IMPLEMENTED_UNVERIFIED | `Chat/CloudRequestDiagnostics.swift`: provider, requested model, served model when reported, reasoning setting, usage figures (input, output, total, cached); wired in `PiLoop.swift` (ChatGPT/Codex stream) and `OpenAIClient.swift` (OpenAI key); metadata only, never prompt or reply text; local-only mode still blocks all cloud providers; Swift tests added, not compiled |
+| First-token latency breakdown, source only | IMPLEMENTED_UNVERIFIED | `Runtime/LocalInferenceTimings.swift` with 16 distinct marks (model load, tokenizer load, weight load, backend init, warmup, template render, prefill start/end, first token, generation end), cold vs warm report in benchmark lab, marks in `BacktapeModel` behind flag `poki.local.timing.splitFirstToken` (default off, no behaviour change when off); tokenizer load, backend init and warmup are not separately observable inside the MLX factory call, so those marks are defined but not emitted yet; 7 tests added, not compiled |

@@ -109,6 +109,7 @@ final class OpenAIClient: ModelClient {
             safe["output"] = [["type": "input_text", "text": PokiCore.screenHistoryRevokedMessage]]
             return safe
         }
+        let config = Self.requestConfiguration(for: model)
         let body = requestBody(instructions: instructions, tools: tools)
         let (status, json, data) = try await postJSON(Self.endpoint, headers: requestHeaders(), body: body, key: key, provider: "OpenAI")
         guard (200..<300).contains(status), let json else {
@@ -127,6 +128,9 @@ final class OpenAIClient: ModelClient {
             let text = apiErrorText(json, data, key: key)
             throw ModelFailure(errorDescription: AppLocalization.text(LocalizedStringResource("OpenAI answered \(status), \(text)")))
         }
+        CloudRequestDiagnostics.record(CloudRequestDiagnostics.report(
+            provider: "OpenAI (API key)", requestedModel: model,
+            reasoningSetting: config.reasoningEffort, response: json))
         let output = json["output"] as? [[String: Any]] ?? []
         input.append(contentsOf: output)
         var texts: [String] = []

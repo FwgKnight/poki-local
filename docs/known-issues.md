@@ -214,3 +214,17 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   compiled by the Linux environment. Root causes on device were the model doing arithmetic itself,
   no math route before the automation prompt builder, and no local engine to answer a bare sum.
   Real model raw vs tool-assisted scores still need the iPhone run.
+
+
+## KI-023 GPT-6.2 Sol Instant is not available through the ChatGPT sign-in path (provider limitation)
+
+- Status: `BLOCKED_EXTERNAL` (provider limitation as far as official docs show).
+- OpenAI's model documentation lists `gpt-6.2-sol` as a model ID; "Instant" is a ChatGPT app
+  quick-reply level, not a published model ID. Poki's ChatGPT model list has no Instant id or mode
+  field. Not officially stated: whether any private backend id exists for Codex-sign-in clients;
+  this is not assumed. Audit and sources: `docs/cloud-models-audit.md` (2027-01-02).
+- Subscription use in third-party apps needs a participating app and owner approval, uses the
+  plan's included allowance or applicable credits, and does not include API billing. Do not claim
+  unlimited Instant use.
+- Diagnostics added: `CloudRequestDiagnostics` logs provider, requested model, served model when
+  reported, reasoning setting and available usage figures (metadata only).

@@ -1,99 +1,14 @@
-//! Project Poki inference-provider boundary for the Windows edition.
+//! Project Poki inference providers for the Windows edition.
 //!
-//! Status: source skeleton. The llama.cpp backend is PLANNED and not linked. The mock provider
-//! exists only for contract tests. An unavailable provider must return an explicit error and
-//! must never simulate success.
+//! Status: source skeleton. The shared trait and error types come from `poki-core::inference`.
+//! `LlamaCppCpuProvider` is a CPU-only llama.cpp stub: the library is not linked, so every real
+//! call returns `InferenceError::NotAvailable`. It must never fake success.
+//! `UnavailableProvider` and `MockProvider` exist for contract tests only.
 
-/// Model file format. MLX and GGUF weights are not interchangeable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModelFormat {
-    Mlx,
-    Gguf,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelDescriptor {
-    pub id: String,
-    pub revision: String,
-    pub format: ModelFormat,
-    pub size_bytes: u64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct GenerationRequest {
-    pub prompt: String,
-    pub instructions: String,
-    pub max_tokens: usize,
-    pub temperature: f32,
-    pub stop_sequences: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum GenerationChunk {
-    Text(String),
-    ToolCall(String),
-    Done { generated_tokens: usize, stop_reason: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InferenceError {
-    NotAvailable(&'static str),
-    ModelNotLoaded,
-    InvalidRequest(&'static str),
-    BackendFailure(String),
-    Cancelled,
-}
-
-impl std::fmt::Display for InferenceError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            InferenceError::NotAvailable(why) => write!(f, "inference backend not available: {why}"),
-            InferenceError::ModelNotLoaded => write!(f, "no model is loaded"),
-            InferenceError::InvalidRequest(why) => write!(f, "invalid inference request: {why}"),
-            InferenceError::BackendFailure(why) => write!(f, "backend failure: {why}"),
-            InferenceError::Cancelled => write!(f, "generation cancelled"),
-        }
-    }
-}
-
-impl std::error::Error for InferenceError {}
-
-/// Providers advertise only what they really support.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ProviderCapabilities {
-    pub streaming: bool,
-    pub structured_output: bool,
-    pub native_tool_calling: bool,
-    pub cancellation: bool,
-    pub cpu: bool,
-    pub gpu_offload: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct MemoryReport {
-    pub weight_bytes: u64,
-    pub kv_cache_bytes: u64,
-    pub peak_bytes: u64,
-    pub headroom_bytes: u64,
-}
-
-/// Common inference-provider interface. Implementations never open a network listener and never
-/// fall back to cloud inference.
-pub trait InferenceProvider {
-    fn name(&self) -> &'static str;
-    fn capabilities(&self) -> ProviderCapabilities;
-    fn load(&mut self, model: &ModelDescriptor) -> Result<(), InferenceError>;
-    fn unload(&mut self) -> Result<(), InferenceError>;
-    fn is_loaded(&self) -> bool;
-    fn tokenize_count(&self, text: &str) -> Result<usize, InferenceError>;
-    fn generate(
-        &mut self,
-        request: &GenerationRequest,
-        on_chunk: &mut dyn FnMut(GenerationChunk),
-    ) -> Result<(), InferenceError>;
-    fn cancel(&mut self);
-    fn memory_report(&self) -> MemoryReport;
-}
+pub use poki_core::inference::{
+    ErrorClass, GenerationChunk, GenerationRequest, InferenceError, InferenceProvider,
+    MemoryReport, ModelDescriptor, ModelFormat, ProviderCapabilities,
+};
 
 /// Honest placeholder used until a real backend is linked. Every call fails with a clear reason.
 #[derive(Debug, Default)]
@@ -138,6 +53,67 @@ impl InferenceProvider for UnavailableProvider {
         _on_chunk: &mut dyn FnMut(GenerationChunk),
     ) -> Result<(), InferenceError> {
         Err(InferenceError::NotAvailable(self.reason))
+    }
+
+    fn cancel(&mut self) {}
+
+    fn memory_report(&self) -> MemoryReport {
+        MemoryReport::default()
+    }
+}
+
+/// CPU-only llama.cpp provider stub. The llama.cpp library is not linked in this source tree.
+/// Capabilities stay false until a real build verifies them. No GPU offload, no server, no cloud.
+#[derive(Debug, Default)]
+pub struct LlamaCppCpuProvider {
+    linked: bool,
+}
+
+impl LlamaCppCpuProvider {
+    pub const REASON: &'static str = "llama.cpp library is not linked in this build";
+
+    pub fn new() -> Self {
+        Self { linked: false }
+    }
+
+    /// Marks the provider as linked for future real builds only. Calling it without a real library
+    /// is not supported; this stub always reports unavailable.
+    pub fn is_linked(&self) -> bool {
+        self.linked
+    }
+}
+
+impl InferenceProvider for LlamaCppCpuProvider {
+    fn name(&self) -> &'static str {
+        "llama.cpp-cpu-unlinked"
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities::default()
+    }
+
+    fn load(&mut self, _model: &ModelDescriptor) -> Result<(), InferenceError> {
+        Err(InferenceError::NotAvailable(Self::REASON))
+    }
+
+    fn unload(&mut self) -> Result<(), InferenceError> {
+        Ok(())
+    }
+
+    fn is_loaded(&self) -> bool {
+        false
+    }
+
+    fn tokenize_count(&self, _text: &str) -> Result<usize, InferenceError> {
+        Err(InferenceError::NotAvailable(Self::REASON))
+    }
+
+    fn generate(
+        &mut self,
+        _request: &GenerationRequest,
+        _on_chunk: &mut dyn FnMut(GenerationChunk),
+    ) -> Result<(), InferenceError> {
+        Err(InferenceError::NotAvailable(Self::REASON))
     }
 
     fn cancel(&mut self) {}
@@ -293,10 +269,38 @@ mod tests {
     }
 
     #[test]
+    fn llama_cpp_cpu_stub_reports_not_available_and_honest_capabilities() {
+        let mut provider = LlamaCppCpuProvider::new();
+        assert!(!provider.is_linked());
+        assert!(!provider.is_loaded());
+        assert_eq!(provider.name(), "llama.cpp-cpu-unlinked");
+        let capabilities = provider.capabilities();
+        assert!(!capabilities.cpu);
+        assert!(!capabilities.streaming);
+        assert!(!capabilities.gpu_offload);
+        assert_eq!(
+            provider.load(&model()),
+            Err(InferenceError::NotAvailable(LlamaCppCpuProvider::REASON))
+        );
+        assert_eq!(
+            provider.tokenize_count("hello"),
+            Err(InferenceError::NotAvailable(LlamaCppCpuProvider::REASON))
+        );
+        let mut chunks = Vec::new();
+        let error = provider.generate(&request(8), &mut |c| chunks.push(c)).unwrap_err();
+        assert_eq!(error.code(), "backend_not_available");
+        assert_eq!(error.error_class(), ErrorClass::BackendInitializationFailure);
+        assert!(chunks.is_empty());
+        assert_eq!(provider.memory_report(), MemoryReport::default());
+    }
+
+    #[test]
     fn mock_provider_streams_chunks_and_reports_state() {
         let mut provider = MockProvider::with_chunks(&["2", " is", " the", " answer"]);
         assert!(matches!(provider.generate(&request(8), &mut |_| {}), Err(InferenceError::ModelNotLoaded)));
-        assert_eq!(provider.tokenize_count("hi"), Err(InferenceError::ModelNotLoaded));
+        let not_loaded = provider.tokenize_count("hi").unwrap_err();
+        assert_eq!(not_loaded.code(), "model_not_loaded");
+        assert_eq!(not_loaded.error_class(), ErrorClass::ModelMissing);
         provider.load(&model()).unwrap();
         assert!(provider.is_loaded());
         assert_eq!(provider.tokenize_count("a b  c"), Ok(3));
@@ -323,7 +327,12 @@ mod tests {
         }
         // A cancelled provider stops with an explicit error, not a pretend answer.
         provider.cancel();
-        assert!(matches!(provider.generate(&request(4), &mut |_| {}), Err(InferenceError::Cancelled)));
-        assert!(matches!(provider.generate(&request(0), &mut |_| {}), Err(InferenceError::InvalidRequest(_))));
+        let cancelled = provider.generate(&request(4), &mut |_| {}).unwrap_err();
+        assert_eq!(cancelled, InferenceError::Cancelled);
+        assert_eq!(cancelled.code(), "caller_cancelled");
+        let invalid = provider.generate(&request(0), &mut |_| {}).unwrap_err();
+        assert!(matches!(invalid, InferenceError::InvalidRequest(_)));
+        assert_eq!(invalid.code(), "invalid_request");
+        assert_eq!(invalid.error_class(), ErrorClass::PromptProcessingFailure);
     }
 }

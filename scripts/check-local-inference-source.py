@@ -116,7 +116,7 @@ class LocalSourceChecks(unittest.TestCase):
         settings = (APP / 'Chat/ComposerTaskSettings.swift').read_text()
         self.assertIn('Picker("Isolation stage"', settings)
         center = (APP / 'Debug/AdvancedDiagnosticsView.swift').read_text()
-        for expected in ('Error taxonomy', 'Compare two records', 'Export diagnostics bundle', 'diagnosticsBundleText'):
+        for expected in ('Error taxonomy', 'Compare two records', 'Prepare diagnostics ZIP bundle', 'diagnosticsBundleText'):
             self.assertIn(expected, center)
         diagnostics = (APP / 'Runtime/LocalInferenceDiagnostics.swift').read_text()
         self.assertIn('struct LocalInferenceComparison', diagnostics)
@@ -127,11 +127,64 @@ class LocalSourceChecks(unittest.TestCase):
         tests = (ROOT / 'native/ios-app/PokiTests/AdvancedDiagnosticsTests.swift').read_text()
         self.assertGreaterEqual(len(re.findall(r'func test\w+\(', tests)), 6)
 
+    def test_diagnostics_center_sections_zip_and_redaction(self):
+        sections = (APP / 'Runtime/LocalDiagnosticsSections.swift').read_text()
+        for title in ('Device', 'Application', 'Inference engine', 'Model', 'Memory', 'CPU', 'GPU',
+                      'Thermal', 'Battery', 'Prompt processing', 'Token generation', 'Tool calling',
+                      'Automation', 'Network', 'Storage', 'Lifecycle', 'Errors'):
+            self.assertIn(f'"{title}"', sections)
+        zipfile = (APP / 'Runtime/LocalDiagnosticsZip.swift').read_text()
+        for expected in ('enum LocalDiagnosticsRedactor', 'enum LocalZipArchive', 'enum LocalDiagnosticsZip',
+                         'excludedByDefault', '0x04034b50', '0x02014b50', '0x06054b50'):
+            self.assertIn(expected, zipfile)
+        view = (APP / 'Debug/AdvancedDiagnosticsView.swift').read_text()
+        for expected in ('LocalDiagnosticsSections.build', 'writeDiagnosticsZip', 'Prepare diagnostics ZIP bundle'):
+            self.assertIn(expected, view)
+        log = (APP / 'Runtime/AppLog.swift').read_text()
+        self.assertIn('func writeDiagnosticsZip() -> URL?', log)
+        self.assertIn('interruptedMarkerAtLaunch', log)
+        tests = (ROOT / 'native/ios-app/PokiTests/AdvancedDiagnosticsTests.swift').read_text()
+        for name in ('testRedactorScrubsCredentialsAndKeepsMetadata', 'testZipBundleContainsOnlyMetadataFilesAndScrubsTrace',
+                     'testDiagnosticsSectionsCoverAllCharterSections', 'testIsolationSummaryPicksEarliestStageByCanonicalOrder'):
+            self.assertIn(name, tests)
+
+    def test_isolation_stages_stay_isolated_from_tools_and_network(self):
+        isolation = (APP / 'Runtime/LocalInferenceIsolation.swift').read_text()
+        for forbidden in ('URLSession', 'Connector', 'Screenshot', 'Harness', 'get_screenshot', 'web_open', 'MTLCreateSystemDefaultDevice'):
+            self.assertNotIn(forbidden, isolation)
+        self.assertIn('tools: nil', isolation)
+        self.assertIn('static func summarize(', isolation)
+        self.assertIn('firstFailure', isolation)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalInferenceIsolationTests.swift').read_text()
+        self.assertIn('testPressureGuardRefusesRepeatOfFailingProfileAfterCooldown', tests)
+
+    def test_windows_core_traits_and_powershell_loud_failures(self):
+        traits = (ROOT / 'windows/poki-core/src/traits.rs').read_text()
+        for expected in ('pub trait Platform', 'pub trait ModelStore', 'pub trait DiagnosticsSink',
+                         'pub trait SettingsStore', 'pub enum PlatformKind', 'Windows', 'Ios',
+                         'PlatformError::Unsupported', 'redact_diagnostic'):
+            self.assertIn(expected, traits)
+        inference = (ROOT / 'windows/poki-core/src/inference.rs').read_text()
+        for expected in ('pub trait InferenceProvider', 'pub enum ErrorClass', 'pub fn error_class(&self)', 'pub fn code(&self)'):
+            self.assertIn(expected, inference)
+        provider = (ROOT / 'windows/poki-inference/src/lib.rs').read_text()
+        for expected in ('pub use poki_core::inference', 'pub struct LlamaCppCpuProvider', 'InferenceError::NotAvailable'):
+            self.assertIn(expected, provider)
+        for script in ('build.ps1', 'test.ps1', 'package-portable.ps1'):
+            body = (ROOT / 'windows/scripts' / script).read_text()
+            self.assertIn('exit 1', body)
+            self.assertIn('ErrorActionPreference = "Stop"', body)
+        self.assertIn('Assert-Tool "cargo"', (ROOT / 'windows/scripts/test.ps1').read_text())
+        self.assertIn('Assert-Tool "cargo"', (ROOT / 'windows/scripts/build.ps1').read_text())
+        portable = (ROOT / 'windows/scripts/package-portable.ps1').read_text()
+        self.assertIn('Compress-Archive', portable)
+        self.assertIn('-ErrorAction Stop', portable)
+
     def test_windows_foundation_sources_only(self):
         readme = (ROOT / 'windows/README.md').read_text()
         self.assertIn('NOT_BUILT', readme)
         trait = (ROOT / 'windows/poki-inference/src/lib.rs').read_text()
-        for expected in ('pub trait InferenceProvider', 'UnavailableProvider', 'MockProvider', 'InferenceError::NotAvailable'):
+        for expected in ('InferenceProvider', 'UnavailableProvider', 'MockProvider', 'InferenceError::NotAvailable'):
             self.assertIn(expected, trait)
         core = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
         for expected in ('enum ContextProfile', 'struct PressureGuard', 'fn recommended_profile', 'fn plain_request'):

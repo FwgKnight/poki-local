@@ -121,6 +121,122 @@ final class AdvancedDiagnosticsTests: XCTestCase {
         XCTAssertTrue(bundle.contains("Excluded by default: conversations, prompts, replies, screenshots, screen text, tool arguments, credentials."))
     }
 
+    func testRedactorScrubsCredentialsAndKeepsMetadata() {
+        let scrubbed = LocalDiagnosticsRedactor.scrub("Authorization: Bearer abcdef123456 token=xyz999 api_key=key123 https://x.test/?token=urlsecret bob@example.com sk-abcdefghijkl")
+        for secret in ["abcdef123456", "xyz999", "key123", "urlsecret", "bob@example.com", "sk-abcdefghijkl"] {
+            XCTAssertFalse(scrubbed.contains(secret), secret)
+        }
+        XCTAssertTrue(scrubbed.contains("[redacted]"))
+        XCTAssertTrue(scrubbed.contains("[redacted email]"))
+        let pem = "-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBg\n-----END PRIVATE KEY-----"
+        XCTAssertFalse(LocalDiagnosticsRedactor.scrub(pem).contains("MIIBVQIBADANBg"))
+        XCTAssertEqual(LocalDiagnosticsRedactor.scrub("MLX: preflight passed; headroom=300 MiB"),
+                       "MLX: preflight passed; headroom=300 MiB")
+    }
+
+    func testZipBundleContainsOnlyMetadataFilesAndScrubsTrace() throws {
+        var history = LocalInferenceHistory()
+        var failed = record("qwen3", outcome: .failed, stage: .loading)
+        failed.failureCode = "inference_error"
+        history.retain(failed)
+        let audit = LocalModelFileAudit.inspect(files: ["config.json"], sizes: [10], markerPresent: true) { _ in 10 }
+        let data = LocalDiagnosticsZip.bundle(device: "iPhone test", appBuild: "0.5.7 (9)",
+                                              model: "Qwen 3 1.7B", revision: "revision123456",
+                                              fileAudit: audit, history: history, validations: [],
+                                              trace: ["MLX: started Bearer topsecret123", "token=hidden999", "MLX: preflight passed"],
+                                              now: Date(timeIntervalSince1970: 500))
+        let text = String(decoding: data, as: UTF8.self)
+        for name in ["manifest.json", "diagnostics-report.txt", "inference-history.json", "inference-telemetry.csv", "validations.json", "trace.txt", "error-summary.txt"] {
+            XCTAssertTrue(text.contains(name), name)
+        }
+        XCTAssertFalse(text.contains("topsecret123"))
+        XCTAssertFalse(text.contains("hidden999"))
+        XCTAssertTrue(text.contains("[redacted]"))
+        XCTAssertTrue(text.contains("excludedByDefault"))
+        XCTAssertTrue(text.contains("conversations"))
+        XCTAssertTrue(text.contains("generation_failure"))
+    }
+
+    func testZipArchiveWritesValidLocalAndCentralHeaders() throws {
+        let entries: [(name: String, data: Data)] = [
+            ("a.txt", Data("hello".utf8)),
+            ("dir/b.json", Data("{\"x\":1}".utf8))
+        ]
+        let archive = LocalZipArchive.build(entries: entries)
+        XCTAssertEqual(Array(archive.prefix(4)), [0x50, 0x4B, 0x03, 0x04])
+        // End of central directory signature is present near the end with the entry count.
+        let bytes = Array(archive)
+        let end = bytes.count - 22
+        XCTAssertEqual(Array(bytes[end..<(end + 4)]), [0x50, 0x4B, 0x05, 0x06])
+        XCTAssertEqual(bytes[end + 8], 2)
+        XCTAssertEqual(bytes[end + 10], 2)
+        // Names appear in the local headers and the data bytes are stored uncompressed.
+        let text = String(decoding: archive, as: UTF8.self)
+        XCTAssertTrue(text.contains("a.txt"))
+        XCTAssertTrue(text.contains("dir/b.json"))
+        XCTAssertTrue(text.contains("hello"))
+        XCTAssertEqual(LocalZipArchive.crc32(Data("hello".utf8)), 0x3610_A686)
+    }
+
+    func testDiagnosticsSectionsCoverAllCharterSections() {
+        var input = LocalDiagnosticsSections.Input()
+        input.deviceSummary = "iPhone17,2"
+        input.resources = "headroom=300 MiB"
+        input.cpuCores = 6
+        input.physicalMemoryMiB = 8192
+        input.gpuLine = "Metal: Apple A18 Pro"
+        input.battery = "80%, unplugged"
+        input.thermal = "nominal"
+        input.storage = "Available storage: 20000 MiB"
+        input.appVersion = "0.5.7"
+        input.appBuild = "9"
+        input.modelName = "Qwen 3 1.7B"
+        input.modelRevision = "rev1234567890"
+        input.modelFiles = "9/9 size-checked"
+        input.modelComplete = true
+        var failed = record("qwen3", outcome: .refused, stage: .preflight)
+        failed.failureCode = "memory_or_thermal_preflight"
+        var latest = record("qwen3")
+        latest.promptTokens = 14
+        latest.generatedTokens = 2
+        input.records = [failed, latest]
+        input.traceLineCount = 4
+        input.interruptMarkerPresent = true
+
+        let sections = LocalDiagnosticsSections.build(input)
+        XCTAssertEqual(sections.count, 17)
+        XCTAssertEqual(sections.map(\.title), LocalDiagnosticsSections.titles)
+        XCTAssertEqual(sections.first { $0.id == "automation" }?.status, "not_instrumented")
+        XCTAssertEqual(sections.first { $0.id == "network" }?.status, "not_instrumented")
+        XCTAssertTrue(sections.first { $0.id == "model" }?.lines.contains("Name: Qwen 3 1.7B") ?? false)
+        XCTAssertTrue(sections.first { $0.id == "prompt" }?.lines.contains("Last prompt tokens (real tokenizer): 14") ?? false)
+        XCTAssertTrue(sections.first { $0.id == "errors" }?.lines.contains("insufficient_memory: 1") ?? false)
+        XCTAssertTrue(sections.first { $0.id == "lifecycle" }?.lines.contains { $0.contains("Interrupted-inference marker present") } ?? false)
+        // Secrets never enter sections through the inputs used here.
+        let joined = sections.flatMap(\.lines).joined(separator: "\n")
+        XCTAssertFalse(joined.contains("Bearer"))
+    }
+
+    func testIsolationSummaryPicksEarliestStageByCanonicalOrder() {
+        let loadingFailure = LocalInferenceCheck(stage: .weightLoad, status: .failed, detail: "oom", elapsedSeconds: 1.5, headroomBytes: 300 * 1_048_576, peakMLXBytes: nil)
+        let prefillFailure = LocalInferenceCheck(stage: .prefill, status: .failed, detail: "stalled", elapsedSeconds: 2.0, headroomBytes: 200 * 1_048_576, peakMLXBytes: nil)
+        let passed = LocalInferenceCheck(stage: .configParse, status: .passed, detail: "ok", elapsedSeconds: 0.1, headroomBytes: 500 * 1_048_576, peakMLXBytes: nil)
+        let skipped = LocalInferenceCheck(stage: .streaming, status: .skipped, detail: "skipped", elapsedSeconds: 0, headroomBytes: nil, peakMLXBytes: nil)
+        let report = LocalInferenceIsolation.summarize([prefillFailure, passed, skipped, loadingFailure])
+        XCTAssertEqual(report.firstFailure, .weightLoad)
+        XCTAssertEqual(report.passed, 1)
+        XCTAssertEqual(report.failed, 2)
+        XCTAssertEqual(report.skipped, 1)
+        XCTAssertEqual(report.totalSeconds, 3.6, accuracy: 0.0001)
+        XCTAssertEqual(report.minimumHeadroomBytes, 200 * 1_048_576)
+        let text = LocalInferenceIsolation.reportText([passed, loadingFailure])
+        XCTAssertTrue(text.contains("First failing stage: weightLoad"))
+        XCTAssertTrue(text.contains("Passed 1/2; failed 1; skipped 0"))
+        XCTAssertTrue(text.contains("headroom 300 MiB"))
+        XCTAssertEqual(LocalInferenceIsolation.summarize([passed]).firstFailure, nil)
+        XCTAssertTrue(LocalInferenceIsolation.reportText([passed]).contains("No stage failed."))
+    }
+
     func testErrorTaxonomyCoversEveryCaseWithTroubleshooting() {
         let kinds = LocalInferenceErrorKind.allCases
         XCTAssertGreaterThanOrEqual(kinds.count, 20)

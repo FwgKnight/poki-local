@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "poki-core"
+version = "0.1.0"
+
+[[package]]
 name = "poki-inference"
 version = "0.1.0"
+dependencies = [
+ "poki-core",
+]

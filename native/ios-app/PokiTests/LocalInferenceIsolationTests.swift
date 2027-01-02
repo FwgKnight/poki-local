@@ -50,6 +50,24 @@ final class LocalInferenceIsolationTests: XCTestCase {
         XCTAssertNil(guardState.refusal(profile: .extended, at: later))
     }
 
+    func testPressureGuardRefusesRepeatOfFailingProfileAfterCooldown() {
+        let start = Date(timeIntervalSince1970: 2_000)
+        var guardState = LocalPressureGuard()
+        guardState.recordPressure(profile: .conservative, at: start)
+        // During cooldown even a smaller profile waits with the cooldown message.
+        let cooldown = guardState.refusal(profile: .minimal, at: start.addingTimeInterval(5))
+        XCTAssertNotNil(cooldown)
+        XCTAssertTrue(cooldown?.contains("still recent") ?? false)
+        // After cooldown the failed profile stays refused and says why.
+        let later = start.addingTimeInterval(60)
+        let repeatRefusal = guardState.refusal(profile: .conservative, at: later)
+        XCTAssertNotNil(repeatRefusal)
+        XCTAssertTrue(repeatRefusal?.contains("caused memory pressure before") ?? false)
+        XCTAssertNotNil(guardState.refusal(profile: .extended, at: later))
+        // Only a strictly smaller profile is allowed, and it is allowed at once.
+        XCTAssertNil(guardState.refusal(profile: .minimal, at: later))
+    }
+
     func testModelConfigInspectionAcceptsQwenStyleConfigAndRejectsInvalid() {
         let good = #"{"model_type":"qwen3","hidden_size":2048,"num_hidden_layers":28,"quantization":{"bits":4,"group_size":64}}"#
         let check = LocalModelConfigCheck.inspect(Data(good.utf8))

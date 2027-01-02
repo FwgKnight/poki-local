@@ -12,10 +12,10 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 11 tests, OK (exit 0) on 2027-01-02 (turn 2) |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 14 tests, OK (exit 0) on 2027-01-02 (turn 3) |
 | JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 8 files valid (exit 0) on 2027-01-02 |
-| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 4 passed, 0 failed (Linux only) |
-| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 3 passed, 0 failed (Linux only) |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 10 passed, 0 failed (Linux only, turn 3) |
+| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 4 passed, 0 failed (Linux only, turn 3) |
 | `desktop/` workspace metadata | `cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml` | exit 0 (workspace untouched) |
 
 No Swift compile, no Xcode test, no device run, no Windows run was possible here. The Rust
@@ -35,6 +35,9 @@ profile, pressure guard, config inspection, CSV and text export, error taxonomy,
 legacy record decoding).
 Added in turn 2: `AdvancedDiagnosticsTests` (6 pure tests: comparison deltas, missing values,
 bundle sections and error summary, explicit exclusions, taxonomy coverage).
+Turn 3 adds 5 tests there (redaction, ZIP metadata files and scrubbed trace, ZIP structure
+and CRC, all 17 diagnostics sections, isolation summary ordering) and 1 guard test in
+`LocalInferenceIsolationTests` (10 tests total). `AdvancedDiagnosticsTests` now has 11 tests.
 Neither suite is in the workflow filter yet. Add them to the workflow only after the active run
 ends and with owner awareness, because the workflow checks suite counts.
 

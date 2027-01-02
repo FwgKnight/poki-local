@@ -1,8 +1,9 @@
 # Development status
 
-Updated: 2027-01-02 (turn 2). Branch `local-debug`. Turn 1 batch is pushed at
-`011ee96a0bc6c5679d87a968e64c4888348a6041`. Turn 2 changes are a local commit on top (id in the
-turn 2 handoff message).
+Updated: 2027-01-02 (turn 3). Branch `local-debug`. Turn 1 batch is at
+`011ee96a0bc6c5679d87a968e64c4888348a6041`, turn 2 at
+`428fbfa3bc17f61ced33a53b855934ebd6bea41e`, and turn 3 is the next commit (id in the turn 3
+handoff message; pushed by the helper route).
 
 Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNED`,
 `BLOCKED_EXTERNAL`, `EXTERNAL_VALIDATION_PENDING`, `NOT_STARTED`.
@@ -11,8 +12,9 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 
 - Workflow run `53237023881`, "Poki Local - approved regression and IPA", attempt 3, job `165026955251`.
 - Head commit of that run: `df37b110fd1b107dd625c190ab4c5c124ffa4245` (older than branch head).
-- State at last check: `in_progress`; step 7 "Fork-specific regression tests" started 11:15:39Z and
-  was still running; steps 8-10 (uploads and unsigned IPA build) pending.
+- State at last check (turn 3): step 7 "Fork-specific regression tests" completed; step 9
+  "Build unsigned external IPA using upstream pinned toolchain" started 12:42:11Z and was
+  in_progress; step 10 pending.
 - Job logs are not readable without repository admin rights (API returns 403). The exact hang
   cause is therefore not established.
 - The only remote run started was helper run `53298332318` on `ubuntu-latest` (push helper,
@@ -29,7 +31,7 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 | Context profiles (512 / 1,024 / 2,048 / 4,096 tokens) | IMPLEMENTED_UNVERIFIED | new `LocalContextProfile`; pure tests |
 | Real token counting at chat template | IMPLEMENTED_UNVERIFIED | tokenizer guard; isolation stage `tokenization` |
 | Progressive 12-stage inference isolation (all or one stage) | IMPLEMENTED_UNVERIFIED | `LocalInferenceIsolation.run` and `runSingle`; MLX stages need iPhone |
-| Advanced Diagnostics Center (taxonomy, filter, compare, bundle) | IMPLEMENTED_UNVERIFIED | new `AdvancedDiagnosticsView`; pure data tests added |
+| Advanced Diagnostics Center (17 sections, taxonomy, filter, compare, TXT + ZIP bundle) | IMPLEMENTED_UNVERIFIED | `AdvancedDiagnosticsView`, `LocalDiagnosticsSections`, `LocalDiagnosticsZip`, redactor; pure tests added |
 | Memory-pressure guard against repeating a failing profile | IMPLEMENTED_UNVERIFIED | new `LocalPressureGuard` |
 | Model file audit (sizes + completion marker) | IMPLEMENTED_UNVERIFIED | pure tests exist |
 | Diagnostics: JSON, CSV, TXT exports and error taxonomy | IMPLEMENTED_UNVERIFIED | new export functions and taxonomy |
@@ -40,7 +42,7 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 | iPhone install / IPA | EXTERNAL_VALIDATION_PENDING | unsigned IPA from the running workflow; needs owner signing |
 | iOS physical-device local inference | EXTERNAL_VALIDATION_PENDING | needs iPhone 16 Pro Max, iOS 27.2.1 |
 | Thermal/battery profiles | PARTIAL | critical thermal refusal only; battery thresholds PLANNED |
-| Windows core + inference trait + Tauri skeleton + scripts | IMPLEMENTED_UNVERIFIED | `windows/`; Rust tests pass on Linux; Poki.exe NOT_BUILT; no Windows test |
+| Windows core traits (provider, store, sink, settings, platform) + llama.cpp CPU stub + Tauri skeleton + scripts | IMPLEMENTED_UNVERIFIED | `windows/`; Rust tests pass on Linux; Poki.exe NOT_BUILT; no Windows test |
 | Windows local chat / Poki.exe | NOT_STARTED | llama.cpp backend and UI work next; see `windows-development.md` |
 | Poki Setup (existing desktop companion) | upstream | not the Windows Poki edition |
 | Model catalog / manager | PLANNED | roadmap phase 3 |

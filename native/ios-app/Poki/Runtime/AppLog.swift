@@ -19,6 +19,7 @@ final class AppLog {
     private(set) var durableTrace: [String] = []
     private var historyFile: URL { localDirectory.appendingPathComponent("inference-history.json") }
     private(set) var inferenceHistory = LocalInferenceHistory()
+    private(set) var interruptedMarkerAtLaunch = false
     private(set) var historyStorageError = false
     private var activeInference: LocalInferenceRecord?
     private var validationFile: URL { localDirectory.appendingPathComponent("validation-history.json") }
@@ -32,6 +33,25 @@ final class AppLog {
     var inferenceRecords: [LocalInferenceRecord] { inferenceHistory.records }
     var inferenceHistoryJSON: String { (try? inferenceHistory.export()).map { String(decoding: $0, as: UTF8.self) } ?? "" }
     var inferenceHistoryCSV: String { inferenceHistory.csv() }
+    /// Writes the metadata-only diagnostics ZIP to the temporary directory and returns its URL.
+    func writeDiagnosticsZip() -> URL? {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let build = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
+        let model = BacktapeModel.shared
+        let data = LocalDiagnosticsZip.bundle(device: BacktapeModel.deviceSummary, appBuild: build,
+                                              model: model.choice.name, revision: model.choice.revision,
+                                              fileAudit: model.fileAudit, history: inferenceHistory,
+                                              validations: validations, trace: durableTrace)
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Poki-diagnostics-\(stamp).zip")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
     var diagnosticsBundleText: String {
         let info = Bundle.main.infoDictionary ?? [:]
         let build = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
@@ -79,6 +99,7 @@ final class AppLog {
             } catch { historyStorageError = true }
         }
         if let previous = try? String(contentsOf: checkpoint, encoding: .utf8) {
+            interruptedMarkerAtLaunch = true
             localEvent("Previous inference interrupted: \(previous). Exit reason unknown (check iOS Analytics Data for JetsamEvent).")
             try? FileManager.default.removeItem(at: checkpoint)
         }

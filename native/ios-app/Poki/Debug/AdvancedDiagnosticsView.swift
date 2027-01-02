@@ -1,14 +1,15 @@
 import SwiftUI
+import UIKit
 
-/// Advanced Diagnostics Center, first sections. These sections use existing metadata only:
-/// device summary, app build, model audit, error taxonomy, record filter, comparison and a
-/// metadata-only bundle export. Live graphs, native GPU/CPU counters and crash bundles are
-/// still planned and need native instrumentation.
+/// Advanced Diagnostics Center, sections that need no native instrumentation.
+/// Data comes from existing metadata only; unavailable counters say so plainly.
 struct AdvancedDiagnosticsView: View {
     @State private var log = AppLog.shared
     @State private var outcomeFilter = "all"
     @State private var firstID = ""
     @State private var secondID = ""
+    @State private var zipURL: URL?
+    @State private var zipError = false
 
     private let outcomes = ["all", "succeeded", "emptyOutput", "refused", "cancelled", "failed", "interrupted", "running"]
 
@@ -25,25 +26,43 @@ struct AdvancedDiagnosticsView: View {
 
     var body: some View {
         List {
-            Section("Application and device") {
-                Text(deviceInfo).font(.caption.monospaced()).textSelection(.enabled)
-                Text(BacktapeModel.deviceSummary).font(.caption.monospaced()).textSelection(.enabled)
-                Text(BacktapeModel.resources).font(.caption.monospaced()).textSelection(.enabled)
-            }
-            Section("Local model and profiles") {
-                let model = BacktapeModel.shared
-                let audit = model.fileAudit
-                Text("Model: \(model.choice.name)").font(.caption)
-                Text("Revision: \(model.choice.revision)").font(.caption.monospaced()).textSelection(.enabled)
-                Text("Files: \(audit.matchingFiles)/\(audit.totalFiles) size-checked, complete: \(audit.complete ? "yes" : "no")").font(.caption)
-                Text("Context profiles: " + LocalContextProfile.allCases.map { "\($0.rawValue) \($0.inputTokenLimit)" }.joined(separator: ", ")).font(.caption)
-                Text("Use Chat diagnostics to run validation or the inference isolation stages.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Diagnostics bundle") {
-                ShareLink(item: log.diagnosticsBundleText) {
-                    Label("Export diagnostics bundle (TXT)", systemImage: "square.and.arrow.up")
+            Section("Diagnostics sections") {
+                ForEach(LocalDiagnosticsSections.build(sectionInput)) { section in
+                    DisclosureGroup {
+                        ForEach(section.lines, id: \.self) { line in
+                            Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    } label: {
+                        HStack {
+                            Text(section.title)
+                            Spacer()
+                            Text(section.status).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                Text("Includes app build, device, model audit, error summary, telemetry CSV/JSON, validations and metadata trace. Leaves out conversations, prompts, replies, screenshots and credentials by default.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Diagnostic exports") {
+                ShareLink(item: log.diagnosticsBundleText) {
+                    Label("Export diagnostics report (TXT)", systemImage: "doc.text")
+                }
+                Button("Prepare diagnostics ZIP bundle") {
+                    if let url = log.writeDiagnosticsZip() {
+                        zipURL = url
+                        zipError = false
+                    } else {
+                        zipURL = nil
+                        zipError = true
+                    }
+                }
+                if let zipURL {
+                    ShareLink(item: zipURL) {
+                        Label("Share diagnostics ZIP", systemImage: "square.and.arrow.up")
+                    }
+                }
+                if zipError {
+                    Text("Could not write the ZIP bundle to temporary storage.").foregroundStyle(.red).font(.caption)
+                }
+                Text("Both exports include app build, device, model audit, error summary, telemetry CSV/JSON, validations and a scrubbed metadata trace. Conversations, prompts, replies, screenshots, screen text, tool arguments and credentials are excluded by default.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Error taxonomy") {
                 ForEach(LocalInferenceErrorKind.allCases, id: \.rawValue) { kind in
@@ -100,11 +119,64 @@ struct AdvancedDiagnosticsView: View {
         }
     }
 
-    private var deviceInfo: String {
+    private var sectionInput: LocalDiagnosticsSections.Input {
         let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? "?"
-        return "Poki \(version) (\(build))"
+        let process = ProcessInfo.processInfo
+        let model = BacktapeModel.shared
+        let audit = model.fileAudit
+        let summary = BacktapeModel.deviceSummary
+        let gpu = summary.split(separator: "\n").first { $0.hasPrefix("Metal:") }.map(String.init) ?? "Metal line unavailable"
+        let thermal: String = switch process.thermalState {
+        case .nominal: "nominal"
+        case .fair: "fair"
+        case .serious: "serious"
+        case .critical: "critical"
+        @unknown default: "unknown"
+        }
+        var input = LocalDiagnosticsSections.Input()
+        input.deviceSummary = summary
+        input.resources = BacktapeModel.resources
+        input.cpuCores = process.activeProcessorCount
+        input.physicalMemoryMiB = Int(process.physicalMemory / 1_048_576)
+        input.gpuLine = gpu
+        input.battery = batteryText
+        input.thermal = thermal
+        input.storage = storageText
+        input.appVersion = info["CFBundleShortVersionString"] as? String ?? "?"
+        input.appBuild = info["CFBundleVersion"] as? String ?? "?"
+        input.bundleIdentifier = Bundle.main.bundleIdentifier ?? "?"
+        input.modelName = model.choice.name
+        input.modelRevision = model.choice.revision
+        input.modelFiles = "\(audit.matchingFiles)/\(audit.totalFiles) size-checked"
+        input.modelComplete = audit.complete
+        input.records = log.inferenceRecords
+        input.validationCount = log.validations.count
+        input.traceLineCount = log.traceLines.count
+        input.interruptMarkerPresent = log.interruptedMarkerAtLaunch
+        input.localOnly = LocalChatRoute.active
+        return input
+    }
+
+    private var batteryText: String {
+        let device = UIDevice.current
+        let level = device.batteryLevel
+        let levelText = level >= 0 ? "\(Int(level * 100))%" : "level unavailable"
+        let state: String = switch device.batteryState {
+        case .charging: "charging"
+        case .full: "full"
+        case .unplugged: "unplugged"
+        case .unknown: "state unknown"
+        @unknown default: "state unknown"
+        }
+        return "\(levelText), \(state)"
+    }
+
+    private var storageText: String {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        if let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage {
+            return "Available storage: \(free / 1_048_576) MiB"
+        }
+        return "Available storage: unavailable"
     }
 
     private func label(_ record: LocalInferenceRecord) -> String {

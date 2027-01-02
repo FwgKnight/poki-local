@@ -66,6 +66,22 @@ it keeps Poki Setup and Poki as separate applications that share patterns, not a
   Never run on Windows yet.
 - Outside the `desktop/` workspace so `Cargo.lock` for upstream Poki Setup is not touched.
 
+## Turn 3 trait layer
+
+- `poki-core::inference`: `InferenceProvider`, capability and memory types, `InferenceError`
+  with stable diagnostic `code()` and taxonomy `error_class()` (`ErrorClass`).
+- `poki-core::traits`: `Platform` with `PlatformKind` (iOS / Windows) and `Capability`,
+  `ModelStore` with path-traversal validation, `DiagnosticsSink` with `DiagnosticEvent` and
+  `redact_diagnostic`, `SettingsStore` with allowed keys and type checks. Unsupported
+  capabilities return `PlatformError::Unsupported`; a supported capability without an
+  adapter returns an explicit failure, never `Ok(())`.
+- `poki-inference`: re-exports the core contract; `LlamaCppCpuProvider` is a CPU-only
+  llama.cpp stub whose load, tokenize and generate calls all return
+  `InferenceError::NotAvailable` until the library is linked; capabilities are all false.
+- PowerShell scripts now fail loudly when `cargo`, `rustc`, `Compress-Archive` or a required
+  path is missing (`exit 1`), and never skip a step.
+- Rust tests: `poki-core` 10 passed, `poki-inference` 4 passed on Linux (not Windows tests).
+
 ## Next implementation steps (in order)
 
 1. Build `windows/poki-app` on a real Windows PC and fix compile/launch issues.

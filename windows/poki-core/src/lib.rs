@@ -3,6 +3,9 @@
 //! Status: implemented in source and unit-tested on Linux. Not yet compiled or tested on
 //! Windows. No network, no UI, no platform calls.
 
+pub mod inference;
+pub mod traits;
+
 /// Conservative headroom that must stay free while a model is resident.
 pub const MINIMUM_HEADROOM_BYTES: u64 = 384 * 1_048_576;
 /// Extra headroom required before a cold weight load.

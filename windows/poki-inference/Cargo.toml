@@ -7,3 +7,4 @@ description = "Project Poki inference provider trait and backend placeholders fo
 publish = false
 
 [dependencies]
+poki-core = { path = "../poki-core" }

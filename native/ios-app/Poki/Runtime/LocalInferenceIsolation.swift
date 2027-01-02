@@ -80,14 +80,41 @@ struct LocalModelConfigCheck: Equatable, Sendable {
 enum LocalInferenceIsolation {
     static let defaultPrompt = "What is 1 + 1?"
 
+    /// Aggregate result of an isolation run. The first failing stage is chosen by the canonical
+    /// stage order, not by the order in the input array.
+    struct Report: Equatable, Sendable {
+        let firstFailure: LocalInferenceStage?
+        let passed: Int
+        let failed: Int
+        let skipped: Int
+        let totalSeconds: Double
+        let minimumHeadroomBytes: UInt64?
+    }
+
+    nonisolated static func summarize(_ checks: [LocalInferenceCheck]) -> Report {
+        let order = LocalInferenceIsolationStage.allCases
+        let firstFailure = order.first { stage in
+            checks.contains { $0.stage == stage && $0.status == .failed }
+        }
+        let elapsed = checks.reduce(0.0) { $0 + max(0, $1.elapsedSeconds) }
+        let headrooms = checks.compactMap { $0.headroomBytes }
+        return Report(firstFailure: firstFailure,
+                      passed: checks.filter { $0.status == .passed }.count,
+                      failed: checks.filter { $0.status == .failed }.count,
+                      skipped: checks.filter { $0.status == .skipped || $0.status == .unsupported }.count,
+                      totalSeconds: elapsed,
+                      minimumHeadroomBytes: headrooms.min())
+    }
+
     nonisolated static func reportText(_ checks: [LocalInferenceCheck]) -> String {
         guard !checks.isEmpty else { return "No isolation stages ran." }
+        let report = summarize(checks)
         let lines = checks.map { check in
-            "\(check.stage.rawValue): \(check.status.rawValue) — \(check.detail) (\(String(format: "%.2f", check.elapsedSeconds))s)"
+            "\(check.stage.rawValue): \(check.status.rawValue) — \(check.detail) (\(String(format: "%.2f", check.elapsedSeconds))s, headroom \((check.headroomBytes ?? 0) / 1_048_576) MiB)"
         }
-        let firstFailure = checks.first { $0.status == .failed }
-        let summary = firstFailure.map { "First failing stage: \($0.stage.rawValue)" } ?? "No stage failed."
-        return ([summary] + lines).joined(separator: "\n")
+        let first = report.firstFailure.map { "First failing stage: \($0.rawValue)" } ?? "No stage failed."
+        let totals = "Passed \(report.passed)/\(checks.count); failed \(report.failed); skipped \(report.skipped); \(String(format: "%.2f", report.totalSeconds))s"
+        return ([first, totals] + lines).joined(separator: "\n")
     }
 
     static func run(choice: BacktapeModel.Choice, folder: URL,

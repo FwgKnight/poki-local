@@ -1,20 +1,16 @@
 name: Poki compile check
-
 # Manual-only compile proof for the Swift app and test targets.
 # No IPA, no signing, no binary artifact upload, no cache push, free hosted runner.
 on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: poki-compile-check
-  cancel-in-progress: false
 jobs:
   compile:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Select pinned stable Xcode and print version
+      - name: Print Xcode and Swift version
         run: |
           set -euo pipefail
           if python3 scripts/release/release-toolchain.py select-xcode --manifest config/release-toolchain.json --format github-output > /tmp/poki-toolchain; then
@@ -25,7 +21,6 @@ jobs:
           fi
           xcodebuild -version
           swift --version
-          python3 scripts/release/release-toolchain.py verify-env --manifest config/release-toolchain.json --format markdown || true
       - name: Generate project the same way as the approved workflow
         run: |
           set -euo pipefail

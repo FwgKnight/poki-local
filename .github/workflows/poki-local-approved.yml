@@ -1,0 +1,13 @@
+# Registers the manual workflow on the default branch. Select local-debug in the Run workflow menu.
+# This default-branch placeholder never starts a runner.
+name: Poki Local - approved regression and IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  select-local-debug:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Select local-debug to build its approved candidate.'

@@ -219,3 +219,14 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
   Windows and not Tauri UI evidence.
 - Structural check: `python3 scripts/check-local-inference-source.py` includes
   `test_turn13_ui_windows_math_and_llama_plan`.
+
+
+## Turn 14 knowledge tests
+
+- Swift unit test class `LocalKnowledgeTests` in `native/ios-app/PokiTests/LocalKnowledgeTests.swift`
+  covers kind separation, profiles, promotion, export/import round trip, selections, encryption,
+  corrupt archives, checksums, secret refusal, schema migration, backups and rollback. Foundation
+  only, no UIKit; not compiled on Linux.
+- `LocalMemoryStoreTests` kept and updated to the new schema version and 18 kinds.
+- Structural check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn14_knowledge_subsystem`.

@@ -192,3 +192,35 @@ Windows:
   `LLAMA-BACKEND.txt`; `package-installer.ps1` fails loudly when Inno Setup 6, the WebView2
   bootstrapper or the MSVC x64 runtime file is missing, and its Inno Setup script names and
   installs WebView2 and the MSVC 2015-2022 x64 runtime.
+
+
+## Turn 14, batch 1: persistent knowledge subsystem (sections 6-9 of the extension)
+
+Status: `IMPLEMENTED_UNVERIFIED` for Swift (not compiled on Linux). Run `53307500849` was still in
+progress, so JOB 1 (build workflow) was skipped again. No compiler errors were available.
+
+- Extended the existing `LocalMemoryStore` (same storage, no second system): schema version 2,
+  18 kinds (old 8 plus general user memory, navigation, visual, good/failed strategy, correction,
+  recorded macro, model config, experimental knowledge, training dataset), profile, platform,
+  approvedForUse. Version 1 files migrate in place without dropping records; newer versions are
+  refused. Search now filters by profile; prompts only see the active profile and approved records.
+- Profiles: built-in Production, Experimental, Clean Slate plus user create/copy/rename/delete.
+  Experiments cannot write Production. `promote(recordID:check:)` moves one checked record into
+  Production. Clean Slate returns empty knowledge and deletes nothing.
+- Backups (`LocalKnowledgeArchive.swift`): real stored ZIP `Poki-Knowledge-Backup.zip` with
+  manifest (format, schema, build, platform, time, contents, counts, per-file sha256/size,
+  archive checksum), selective export, merge/replace/selective import, PBKDF2-HMAC-SHA256 (120,000)
+  + AES-256-GCM passphrase encryption, secret scanner refusing passwords/tokens/cookies/keys/certs,
+  validation before any write. Imported skills and macros stay unapproved until `approveRecord`.
+  Platform metadata is kept across import.
+- Scheduling (`LocalKnowledgeBackup.swift`): automatic backup every 24 h, one before each upgrade,
+  named checkpoints, retention 10 for automatic/pre-upgrade (named kept), safety backup before
+  restore, rollback.
+- iOS export/import screen `LocalKnowledgeBackupView` behind `poki.local.knowledge.enabled`
+  (default off), using the Files document picker (`.fileExporter` / `.fileImporter`).
+- Format and tracker docs: `docs/knowledge-backup-format.md`,
+  `docs/master-roadmap-extension-tracker.md` (sections 6-9 each with status word).
+- Tests: new `LocalKnowledgeTests.swift` (round trip, corrupt archive, bad checksum, duplicate
+  merge, selective restore/replace, migration, profile isolation, promotion, permission non-restore,
+  secret refusal, cross-platform metadata, encryption, backups). Existing `LocalMemoryStoreTests`
+  updated for 18 kinds and schema 3 refusal. Swift tests not compiled here.

@@ -974,5 +974,72 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('LocalAIWiringTests', testing)
 
 
+    def test_turn14_knowledge_subsystem(self):
+        store = (APP / 'Runtime/LocalMemoryStore.swift').read_text()
+        for expected in ('currentSchemaVersion = 2', 'case generalUserMemory = "general_user_memory"',
+                         'case appKnowledge = "app_knowledge"', 'case skill', 'case navigationKnowledge',
+                         'case visualKnowledge', 'case goodStrategy', 'case failedStrategy',
+                         'case correction', 'case recordedMacro', 'case modelConfig',
+                         'case trainingDataset', 'case experimentalKnowledge',
+                         'productionID', 'experimentalID', 'cleanSlateID',
+                         'struct KnowledgeProfile', 'writeIntoProductionRefused',
+                         'func promote(recordID: UUID', 'func approveRecord(id: UUID',
+                         'func createProfile(', 'func copyProfile(', 'func renameProfile(',
+                         'func deleteProfile(', 'if activeProfile.kind == .cleanSlate',
+                         'migrateEnvelope', 'approvedForUse'):
+            self.assertIn(expected, store)
+        archive = (APP / 'Runtime/LocalKnowledgeArchive.swift').read_text()
+        for expected in ('poki-knowledge-backup', 'manifest.json', 'records.json', 'profiles.json',
+                         'encrypted.bin', 'archiveChecksum', 'canonicalChecksum',
+                         'enum LocalStoredZip', 'enum KnowledgeCrypto',
+                         'PBKDF2-HMAC-SHA256', 'AES.GCM.seal', 'AES.GCM.open',
+                         'enum KnowledgeSecretScanner',
+                         'struct KnowledgeArchiveManifest', 'func export(store: LocalMemoryStore',
+                         'func inspect(_ data: Data', 'func restore(into store: LocalMemoryStore',
+                         '.macros', '.strategies', '.datasets', '.modelConfigs', '.benchmarkResults',
+                         '.appBundleID', 'case merge', 'case replace',
+                         'record.kind == .skill || record.kind == .recordedMacro'):
+            self.assertIn(expected, archive)
+        backup = (APP / 'Runtime/LocalKnowledgeBackup.swift').read_text()
+        for expected in ('func automaticBackupIfDue', 'func backupBeforeUpgrade',
+                         'func createCheckpoint', 'func pruneRetention', 'func restoreNamed',
+                         'func rollback', 'retention: Int = 10', 'defaultIntervalSeconds',
+                         'pre-upgrade-', 'pre-restore-'):
+            self.assertIn(expected, backup)
+        view = (APP / 'Settings/LocalKnowledgeBackupView.swift').read_text()
+        for expected in ('fileExporter', 'fileImporter', 'KnowledgeBackupDocument',
+                         'LocalKnowledgeArchive.export', 'LocalKnowledgeArchive.restore',
+                         'Poki-Knowledge-Backup', 'unapprovedSkills'):
+            self.assertIn(expected, view)
+        self.assertIn('poki.local.knowledge.enabled', archive)
+        self.assertIn('defaults.bool(forKey: enabledKey)', archive)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalKnowledgeTests.swift').read_text()
+        for name in ('LocalKnowledgeTests', 'testFifteenKnowledgeKindsStayApartAndSearchableByTextAndFilter',
+                     'testProfilesCRUDIsolationExperimentalAndCleanSlate',
+                     'testPromotionRulesMoveExperimentalToProductionOnlyAfterCheck',
+                     'testExportImportRoundTripKeepsCrossPlatformMetadataAndNeedsApproval',
+                     'testSelectiveExportAndRestoreAndDuplicateMergeAndReplace',
+                     'testPassphraseEncryptionRoundTripAndWrongPassphrase',
+                     'testCorruptArchiveAndBadChecksumRejected',
+                     'testSecretsRefusedOnExportAndImportWithoutLeakingValues',
+                     'testSchemaMigrationKeepsOldRecordsAndRejectsUnknownFuture',
+                     'testBackupsSchedulePreUpgradeCheckpointsRetentionAndRollback'):
+            self.assertIn(name, tests)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Section 6', 'Section 7', 'Section 8', 'Section 9',
+                         'IMPLEMENTED_UNVERIFIED', 'Production, Experimental'):
+            self.assertIn(expected, tracker)
+        fmt = (ROOT / 'docs/knowledge-backup-format.md').read_text()
+        for expected in ('Poki-Knowledge-Backup.zip', 'PBKDF2-HMAC-SHA256', '120,000',
+                         'archiveChecksum', 'fileExporter', 'retention'):
+            self.assertIn(expected, fmt)
+        old_tests = (ROOT / 'native/ios-app/PokiTests/LocalMemoryStoreTests.swift').read_text()
+        self.assertIn('MemoryKind.allCases.count, 18', old_tests)
+        status = (ROOT / 'docs/development-status.md').read_text()
+        self.assertIn('Turn 14, batch 1', status)
+        testing = (ROOT / 'docs/testing.md').read_text()
+        self.assertIn('LocalKnowledgeTests', testing)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

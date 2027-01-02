@@ -12,9 +12,12 @@ final class LocalMemoryStoreTests: XCTestCase {
     func testAllEightKindsPersistAndReload() throws {
         let persistence = InMemoryMemoryPersistence()
         let store = makeStore(persistence: persistence, clock: { self.base })
-        XCTAssertEqual(MemoryKind.allCases.count, 8)
+        XCTAssertEqual(MemoryKind.allCases.count, 18)
         let expected: [MemoryKind] = [.userPreference, .conversationSummary, .appKnowledge, .taskHistory,
-                                      .skill, .modelPerformance, .diagnosticHistory, .userNote]
+                                      .skill, .modelPerformance, .diagnosticHistory, .userNote,
+                                      .generalUserMemory, .navigationKnowledge, .visualKnowledge,
+                                      .goodStrategy, .failedStrategy, .correction, .recordedMacro,
+                                      .modelConfig, .experimentalKnowledge, .trainingDataset]
         XCTAssertEqual(Set(MemoryKind.allCases), Set(expected))
         for kind in expected {
             let record = try store.add(kind: kind, title: "\(kind.rawValue) title", text: "text for \(kind.rawValue)",
@@ -228,9 +231,9 @@ final class LocalMemoryStoreTests: XCTestCase {
         XCTAssertNil(other.record(id: third.id))
 
         // Other versions and invalid records are rejected and change nothing.
-        let future = Data(#"{"schemaVersion":2,"records":[]}"#.utf8)
+        let future = Data(#"{"schemaVersion":3,"records":[]}"#.utf8)
         XCTAssertThrowsError(try other.importData(future)) { error in
-            XCTAssertEqual(error as? MemoryStoreError, .unsupportedVersion(2))
+            XCTAssertEqual(error as? MemoryStoreError, .unsupportedVersion(3))
         }
         let invalid = try JSONSerialization.data(withJSONObject: [
             "schemaVersion": 1,
@@ -246,10 +249,10 @@ final class LocalMemoryStoreTests: XCTestCase {
     }
 
     func testReloadRejectsCorruptOrFutureFile() throws {
-        let future = InMemoryMemoryPersistence(stored: Data(#"{"schemaVersion":2,"records":[]}"#.utf8))
+        let future = InMemoryMemoryPersistence(stored: Data(#"{"schemaVersion":3,"records":[]}"#.utf8))
         let store = makeStore(persistence: future, clock: { self.base })
         XCTAssertThrowsError(try store.reload()) { error in
-            XCTAssertEqual(error as? MemoryStoreError, .unsupportedVersion(2))
+            XCTAssertEqual(error as? MemoryStoreError, .unsupportedVersion(3))
         }
         let corrupt = InMemoryMemoryPersistence(stored: Data([0, 1, 2]))
         let store2 = makeStore(persistence: corrupt, clock: { self.base })

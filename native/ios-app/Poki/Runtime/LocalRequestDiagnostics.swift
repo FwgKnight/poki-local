@@ -36,6 +36,7 @@ enum LocalFlagList {
         ("poki.local.context.setting", "Context capacity", "Automatic by default; manual sizes are listed on the Local AI screen."),
         (LocalUIFlags.confirmSheetKey, "Confirmation sheet", "Review a pending tool action in a sheet with the exact action and arguments."),
         (LocalUIFlags.mathSplitAnswerKey, "Split math answer", "Show the engine answer and the model text in separate labelled blocks."),
+        (LocalKnowledgeFlags.enabledKey, "Knowledge backup", "Show the knowledge backup screen with Files export and import. Default off."),
     ]
 
     static func current(in defaults: UserDefaults = .standard) -> [LocalFlagRow] {

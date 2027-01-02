@@ -109,6 +109,19 @@ struct LocalAISettingsView: View {
                 Text("New features are off by default. The rows show each stored preference and whether it is on now.")
             }
 
+            if LocalKnowledgeFlags.enabled() {
+                Section {
+                    NavigationLink { LocalKnowledgeBackupView() } label: {
+                        Label("Knowledge Backup", systemImage: "archivebox")
+                    }
+                    .accessibilityIdentifier("local.ai.knowledge")
+                } header: {
+                    Text("Knowledge")
+                } footer: {
+                    Text("Export to the Files app, import, and restore checkpoints. Secrets are refused.")
+                }
+            }
+
             Section {
                 Label(status.deviceOnlyLine, systemImage: "lock.iphone")
                     .font(.footnote)

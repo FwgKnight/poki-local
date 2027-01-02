@@ -12,6 +12,17 @@ enum MemoryKind: String, Codable, CaseIterable, Sendable {
     case modelPerformance = "model_performance"
     case diagnosticHistory = "diagnostic_history"
     case userNote = "user_note"
+    // Turn 14 knowledge kinds (kept apart; old raw values stay readable).
+    case generalUserMemory = "general_user_memory"
+    case navigationKnowledge = "navigation_knowledge"
+    case visualKnowledge = "visual_knowledge"
+    case goodStrategy = "good_strategy"
+    case failedStrategy = "failed_strategy"
+    case correction = "correction"
+    case recordedMacro = "recorded_macro"
+    case modelConfig = "model_config"
+    case experimentalKnowledge = "experimental_knowledge"
+    case trainingDataset = "training_dataset"
 }
 
 struct MemoryRecord: Codable, Equatable, Sendable {
@@ -26,6 +37,15 @@ struct MemoryRecord: Codable, Equatable, Sendable {
     let createdAt: Date
     var updatedAt: Date
     var disabled: Bool
+    /// Knowledge profile id. Defaults to production for records written before turn 14.
+    var profile: String = "production"
+    /// Record schema version. Turn 14 records are version 2.
+    var schemaVersion: Int = 2
+    /// Platform the record was created or exercised on: "ios", "windows", "android", "any".
+    var platform: String? = "ios"
+    /// Skills, macros and imported knowledge start unapproved: the owner must approve them before
+    /// they can be used. No record can grant a tool permission by itself.
+    var approvedForUse: Bool = true
 
     func validate() throws {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -37,6 +57,38 @@ struct MemoryRecord: Codable, Equatable, Sendable {
         if !importance.isFinite || importance < 0.1 || importance > 2.0 {
             throw MemoryStoreError.invalidRecord("importance must be 0.1..2.0")
         }
+        if profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw MemoryStoreError.invalidRecord("profile is empty")
+        }
+        if schemaVersion < 1 || schemaVersion > LocalMemoryStore.currentSchemaVersion {
+            throw MemoryStoreError.invalidRecord("record schema version is not supported")
+        }
+    }
+}
+
+extension MemoryRecord {
+    enum CodingKeys: String, CodingKey {
+        case id, kind, title, text, tags, appBundleID, importance, createdAt, updatedAt, disabled
+        case profile, schemaVersion, platform, approvedForUse
+    }
+
+    /// Decodes records written before turn 14, filling the new fields with safe defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        kind = try c.decode(MemoryKind.self, forKey: .kind)
+        title = try c.decode(String.self, forKey: .title)
+        text = try c.decode(String.self, forKey: .text)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        appBundleID = try c.decodeIfPresent(String.self, forKey: .appBundleID)
+        importance = try c.decodeIfPresent(Double.self, forKey: .importance) ?? 1.0
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        disabled = try c.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
+        profile = try c.decodeIfPresent(String.self, forKey: .profile) ?? "production"
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? "ios"
+        approvedForUse = try c.decodeIfPresent(Bool.self, forKey: .approvedForUse) ?? true
     }
 }
 
@@ -45,6 +97,42 @@ enum MemoryStoreError: Error, Equatable {
     case invalidRecord(String)
     case notFound(UUID)
     case persistence(String)
+    case profile(String)
+    case writeIntoProductionRefused
+    case promotionCheckFailed(String)
+    case secretRefused(String)
+    case approvalRequired(UUID)
+}
+
+enum KnowledgeProfileKind: String, Codable, CaseIterable, Sendable {
+    case production
+    case experimental
+    case cleanSlate = "clean_slate"
+    case custom
+}
+
+/// A knowledge profile: Production, Experimental, Clean Slate, or a user-made profile.
+struct KnowledgeProfile: Codable, Equatable, Sendable {
+    static let productionID = "production"
+    static let experimentalID = "experimental"
+    static let cleanSlateID = "clean_slate"
+
+    let id: String
+    var name: String
+    let kind: KnowledgeProfileKind
+    var createdAt: Date
+    var updatedAt: Date
+    var copiedFrom: String?
+
+    var isBuiltIn: Bool { kind != .custom }
+
+    static func builtIns(now: Date) -> [KnowledgeProfile] {
+        [
+            KnowledgeProfile(id: productionID, name: "Production", kind: .production, createdAt: now, updatedAt: now, copiedFrom: nil),
+            KnowledgeProfile(id: experimentalID, name: "Experimental", kind: .experimental, createdAt: now, updatedAt: now, copiedFrom: nil),
+            KnowledgeProfile(id: cleanSlateID, name: "Clean Slate", kind: .cleanSlate, createdAt: now, updatedAt: now, copiedFrom: nil),
+        ]
+    }
 }
 
 /// Storage boundary. Tests use the in-memory fake; the app uses file storage.
@@ -76,11 +164,13 @@ struct MemoryQuery: Equatable, Sendable {
     var kinds: Set<MemoryKind>?
     var tag: String?
     var appBundleID: String?
+    var profile: String?
     var includeDisabled: Bool
     var limit: Int
 
     init(text: String? = nil, kinds: Set<MemoryKind>? = nil, tag: String? = nil,
-         appBundleID: String? = nil, includeDisabled: Bool = false, limit: Int = 10) {
+         appBundleID: String? = nil, profile: String? = nil, includeDisabled: Bool = false, limit: Int = 10) {
+        self.profile = profile
         self.text = text
         self.kinds = kinds
         self.tag = tag
@@ -103,20 +193,32 @@ struct MemoryPromptBlock: Equatable, Sendable {
     let text: String
 }
 
-private struct MemoryEnvelope: Codable {
+struct MemoryEnvelope: Codable {
     let schemaVersion: Int
     let records: [MemoryRecord]
+    let profiles: [KnowledgeProfile]?
+    let activeProfile: String?
+
+    init(schemaVersion: Int, records: [MemoryRecord], profiles: [KnowledgeProfile]? = nil, activeProfile: String? = nil) {
+        self.schemaVersion = schemaVersion
+        self.records = records
+        self.profiles = profiles
+        self.activeProfile = activeProfile
+    }
 }
 
 /// Local memory store with indexing, full-text search, metadata filters, recency weighting,
 /// relevance ranking, delete, disable, export and import. No network and no cloud path.
 final class LocalMemoryStore {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
     static let defaultPromptCharacterLimit = 1_200
 
     private let persistence: MemoryPersistence
     private let now: () -> Date
     private(set) var records: [MemoryRecord] = []
+    private(set) var profiles: [KnowledgeProfile] = []
+    private(set) var activeProfileID: String = KnowledgeProfile.productionID
+    private var migratedFromVersion: Int?
     private var indexByKind: [MemoryKind: Set<UUID>] = [:]
     private var indexByTag: [String: Set<UUID>] = [:]
     private var indexByApp: [String: Set<UUID>] = [:]
@@ -157,7 +259,9 @@ final class LocalMemoryStore {
     }
 
     private func persist() throws {
-        let envelope = MemoryEnvelope(schemaVersion: Self.currentSchemaVersion, records: records)
+        ensureBuiltInProfiles()
+        let envelope = MemoryEnvelope(schemaVersion: Self.currentSchemaVersion, records: records,
+                                      profiles: profiles, activeProfile: activeProfileID)
         do {
             let data = try Self.encoder().encode(envelope)
             try persistence.save(data)
@@ -166,6 +270,49 @@ final class LocalMemoryStore {
         } catch {
             throw MemoryStoreError.persistence(String(describing: type(of: error)))
         }
+    }
+
+    private func ensureBuiltInProfiles() {
+        let timestamp = now()
+        for builtIn in KnowledgeProfile.builtIns(now: timestamp) where !profiles.contains(where: { $0.id == builtIn.id }) {
+            profiles.append(builtIn)
+        }
+        if !profiles.contains(where: { $0.id == activeProfileID }) {
+            activeProfileID = KnowledgeProfile.productionID
+        }
+    }
+
+    var activeProfile: KnowledgeProfile {
+        ensureBuiltInProfiles()
+        return profiles.first { $0.id == activeProfileID } ?? profiles[0]
+    }
+
+    func profile(id: String) -> KnowledgeProfile? {
+        ensureBuiltInProfiles()
+        return profiles.first { $0.id == id }
+    }
+
+    var lastMigratedFromVersion: Int? { migratedFromVersion }
+
+    /// Migrates a decoded envelope to the current schema without dropping records.
+    /// Version 1 records get production profile, schema version 2 and platform "ios".
+    private func migrateEnvelope(_ envelope: MemoryEnvelope) throws -> (records: [MemoryRecord], migrated: Bool) {
+        guard envelope.schemaVersion <= Self.currentSchemaVersion, envelope.schemaVersion >= 1 else {
+            throw MemoryStoreError.unsupportedVersion(envelope.schemaVersion)
+        }
+        var migrated = envelope.schemaVersion < Self.currentSchemaVersion
+        var result: [MemoryRecord] = []
+        result.reserveCapacity(envelope.records.count)
+        for var record in envelope.records {
+            if record.schemaVersion < Self.currentSchemaVersion {
+                record.schemaVersion = Self.currentSchemaVersion
+                if record.profile.isEmpty { record.profile = KnowledgeProfile.productionID }
+                if record.platform == nil { record.platform = "ios" }
+                migrated = true
+            }
+            result.append(record)
+        }
+        return (result, migrated)
     }
 
     // MARK: Load and mutate
@@ -182,22 +329,42 @@ final class LocalMemoryStore {
         } catch {
             throw MemoryStoreError.persistence("cannot decode memory file")
         }
-        guard envelope.schemaVersion == Self.currentSchemaVersion else {
-            throw MemoryStoreError.unsupportedVersion(envelope.schemaVersion)
+        let migrated = try migrateEnvelope(envelope)
+        for record in migrated.records { try record.validate() }
+        records = migrated.records
+        if let storedProfiles = envelope.profiles, !storedProfiles.isEmpty {
+            profiles = storedProfiles
+        } else {
+            profiles = KnowledgeProfile.builtIns(now: now())
         }
-        for record in envelope.records { try record.validate() }
-        records = envelope.records
+        activeProfileID = envelope.activeProfile ?? KnowledgeProfile.productionID
+        ensureBuiltInProfiles()
+        migratedFromVersion = migrated.migrated ? envelope.schemaVersion : nil
         rebuildIndex()
+        // Persist the migrated form only when something changed; never drop data.
+        if migrated.migrated { try? persist() }
     }
 
     @discardableResult
     func add(kind: MemoryKind, title: String, text: String, tags: [String] = [],
-             appBundleID: String? = nil, importance: Double = 1.0) throws -> MemoryRecord {
+             appBundleID: String? = nil, importance: Double = 1.0,
+             profile: String? = nil, platform: String? = "ios") throws -> MemoryRecord {
+        ensureBuiltInProfiles()
+        let targetProfile = profile ?? activeProfileID
+        guard profiles.contains(where: { $0.id == targetProfile }) else {
+            throw MemoryStoreError.profile("unknown profile \(targetProfile)")
+        }
+        if activeProfile.kind == .experimental && targetProfile == KnowledgeProfile.productionID {
+            throw MemoryStoreError.writeIntoProductionRefused
+        }
         let timestamp = now()
+        let needsApproval = kind == .skill || kind == .recordedMacro
         let record = MemoryRecord(id: UUID(), kind: kind, title: title, text: text,
                                   tags: tags.map { $0.lowercased() }, appBundleID: appBundleID,
                                   importance: importance, createdAt: timestamp, updatedAt: timestamp,
-                                  disabled: false)
+                                  disabled: false, profile: targetProfile,
+                                  schemaVersion: Self.currentSchemaVersion, platform: platform,
+                                  approvedForUse: !needsApproval)
         try record.validate()
         var next = records
         next.append(record)
@@ -213,7 +380,16 @@ final class LocalMemoryStore {
             throw MemoryStoreError.notFound(id)
         }
         var copy = records[index]
+        let originalProfile = copy.profile
+        let originalApproved = copy.approvedForUse
         change(&copy)
+        if activeProfile.kind == .experimental && (copy.profile == KnowledgeProfile.productionID || originalProfile == KnowledgeProfile.productionID) {
+            throw MemoryStoreError.writeIntoProductionRefused
+        }
+        // An unapproved imported skill or macro stays unapproved unless approveRecord is used.
+        if !originalApproved && copy.approvedForUse {
+            throw MemoryStoreError.approvalRequired(copy.id)
+        }
         copy.updatedAt = now()
         try copy.validate()
         records[index] = copy
@@ -264,6 +440,7 @@ final class LocalMemoryStore {
         if let kinds = query.kinds { candidates.formIntersection(kinds.flatMap { indexByKind[$0] ?? [] }) }
         if let tag = query.tag { candidates.formIntersection(indexByTag[tag.lowercased()] ?? []) }
         if let app = query.appBundleID { candidates.formIntersection(indexByApp[app.lowercased()] ?? []) }
+        if let profile = query.profile { candidates = candidates.filter { indexed($0)?.profile == profile } }
 
         var results: [MemoryResult] = []
         for record in records where candidates.contains(record.id) {
@@ -305,10 +482,14 @@ final class LocalMemoryStore {
     /// Selects memory for a prompt. Only enabled records that match the query are returned.
     /// `includeDisabled` in the query is ignored: disabled records never enter a prompt.
     func selectForPrompt(query: MemoryQuery, characterLimit: Int = LocalMemoryStore.defaultPromptCharacterLimit) -> MemoryPromptBlock {
+        ensureBuiltInProfiles()
+        // Clean Slate runs with no learned knowledge and deletes nothing.
+        if activeProfile.kind == .cleanSlate { return MemoryPromptBlock(recordIDs: [], text: "") }
         var effective = query
         effective.includeDisabled = false
+        effective.profile = activeProfileID
         effective.limit = max(query.limit, 0)
-        let selected = search(effective)
+        let selected = search(effective).filter { $0.record.approvedForUse }
         var lines: [String] = []
         var usedIDs: [UUID] = []
         var total = 0
@@ -331,7 +512,9 @@ final class LocalMemoryStore {
     // MARK: Export and import
 
     func exportData() throws -> Data {
-        let envelope = MemoryEnvelope(schemaVersion: Self.currentSchemaVersion, records: records)
+        ensureBuiltInProfiles()
+        let envelope = MemoryEnvelope(schemaVersion: Self.currentSchemaVersion, records: records,
+                                      profiles: profiles, activeProfile: activeProfileID)
         return try Self.encoder().encode(envelope)
     }
 
@@ -345,13 +528,16 @@ final class LocalMemoryStore {
         } catch {
             throw MemoryStoreError.persistence("cannot decode import file")
         }
-        guard envelope.schemaVersion == Self.currentSchemaVersion else {
-            throw MemoryStoreError.unsupportedVersion(envelope.schemaVersion)
-        }
-        for record in envelope.records { try record.validate() }
+        let migrated = try migrateEnvelope(envelope)
+        for record in migrated.records { try record.validate() }
         var next = merge ? records : []
         var changed = 0
-        for record in envelope.records {
+        for var record in migrated.records {
+            if activeProfile.kind == .experimental && record.profile == KnowledgeProfile.productionID {
+                throw MemoryStoreError.writeIntoProductionRefused
+            }
+            // Imported skills and macros never arrive approved.
+            if record.kind == .skill || record.kind == .recordedMacro { record.approvedForUse = false }
             if let index = next.firstIndex(where: { $0.id == record.id }) {
                 next[index] = record
             } else {
@@ -360,8 +546,137 @@ final class LocalMemoryStore {
             changed += 1
         }
         records = next
+        if let importedProfiles = envelope.profiles, !importedProfiles.isEmpty {
+            for profile in importedProfiles where !profiles.contains(where: { $0.id == profile.id }) {
+                profiles.append(profile)
+            }
+        }
         rebuildIndex()
         try persist()
         return changed
+    }
+
+    // MARK: Profiles, approval and promotion
+
+    func setActiveProfile(id: String) throws {
+        ensureBuiltInProfiles()
+        guard profiles.contains(where: { $0.id == id }) else {
+            throw MemoryStoreError.profile("unknown profile \(id)")
+        }
+        activeProfileID = id
+        try persist()
+    }
+
+    @discardableResult
+    func createProfile(name: String, copyFrom: String? = nil) throws -> KnowledgeProfile {
+        ensureBuiltInProfiles()
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { throw MemoryStoreError.profile("profile name is empty") }
+        let timestamp = now()
+        let profile = KnowledgeProfile(id: UUID().uuidString.lowercased(), name: cleaned, kind: .custom,
+                                       createdAt: timestamp, updatedAt: timestamp, copiedFrom: copyFrom)
+        if let copyFrom {
+            guard profiles.contains(where: { $0.id == copyFrom }) else {
+                throw MemoryStoreError.profile("unknown source profile \(copyFrom)")
+            }
+            for var record in records where record.profile == copyFrom {
+                record.profile = profile.id
+                records.append(record)
+            }
+        }
+        profiles.append(profile)
+        rebuildIndex()
+        try persist()
+        return profile
+    }
+
+    func copyProfile(id: String, newName: String) throws -> KnowledgeProfile {
+        guard id != KnowledgeProfile.cleanSlateID else {
+            throw MemoryStoreError.profile("Clean Slate has no learned knowledge to copy")
+        }
+        return try createProfile(name: newName, copyFrom: id)
+    }
+
+    func renameProfile(id: String, to name: String) throws {
+        ensureBuiltInProfiles()
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else {
+            throw MemoryStoreError.profile("unknown profile \(id)")
+        }
+        guard !profiles[index].isBuiltIn else {
+            throw MemoryStoreError.profile("built-in profiles cannot be renamed")
+        }
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { throw MemoryStoreError.profile("profile name is empty") }
+        profiles[index].name = cleaned
+        profiles[index].updatedAt = now()
+        try persist()
+    }
+
+    func deleteProfile(id: String, deleteRecords: Bool = false) throws {
+        ensureBuiltInProfiles()
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else {
+            throw MemoryStoreError.profile("unknown profile \(id)")
+        }
+        guard !profiles[index].isBuiltIn else {
+            throw MemoryStoreError.profile("built-in profiles cannot be deleted")
+        }
+        if records.contains(where: { $0.profile == id }) && !deleteRecords {
+            throw MemoryStoreError.profile("profile contains records; pass deleteRecords=true or move them first")
+        }
+        if deleteRecords { records.removeAll { $0.profile == id } }
+        profiles.remove(at: index)
+        if activeProfileID == id { activeProfileID = KnowledgeProfile.productionID }
+        rebuildIndex()
+        try persist()
+    }
+
+    /// Owner approval for one imported skill, macro or other record.
+    func approveRecord(id: UUID) throws -> MemoryRecord {
+        guard let index = records.firstIndex(where: { $0.id == id }) else {
+            throw MemoryStoreError.notFound(id)
+        }
+        guard !records[index].approvedForUse else { return records[index] }
+        records[index].approvedForUse = true
+        records[index].updatedAt = now()
+        try persist()
+        return records[index]
+    }
+
+    /// Moves one chosen record from Experimental to Production after a check passes.
+    /// `check` returns nil on success or a failure reason. Nothing changes when it fails.
+    @discardableResult
+    func promote(recordID: UUID, check: (MemoryRecord) -> String?) throws -> MemoryRecord {
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else {
+            throw MemoryStoreError.notFound(recordID)
+        }
+        guard records[index].profile == KnowledgeProfile.experimentalID else {
+            throw MemoryStoreError.promotionCheckFailed("only Experimental records can be promoted")
+        }
+        if let reason = check(records[index]) {
+            throw MemoryStoreError.promotionCheckFailed(reason)
+        }
+        records[index].profile = KnowledgeProfile.productionID
+        records[index].updatedAt = now()
+        rebuildIndex()
+        try persist()
+        return records[index]
+    }
+
+    /// Adds a custom profile from an archive without touching built-ins or records.
+    func mergeProfile(_ profile: KnowledgeProfile) {
+        ensureBuiltInProfiles()
+        guard !profiles.contains(where: { $0.id == profile.id }) else { return }
+        profiles.append(KnowledgeProfile(id: profile.id, name: profile.name, kind: .custom,
+                                         createdAt: profile.createdAt, updatedAt: now(),
+                                         copiedFrom: profile.copiedFrom))
+    }
+
+    /// Replaces all records (used by restore/replace import). Profiles stay valid.
+    func replaceRecords(_ incoming: [MemoryRecord]) throws {
+        ensureBuiltInProfiles()
+        for record in incoming { try record.validate() }
+        records = incoming
+        rebuildIndex()
+        try persist()
     }
 }

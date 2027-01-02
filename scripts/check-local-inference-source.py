@@ -383,5 +383,97 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('settings.schema.json', (ROOT / 'shared/contracts/README.md').read_text())
 
 
+    def test_memory_store_kinds_search_selection_export_import(self):
+        memory = (APP / 'Runtime/LocalMemoryStore.swift').read_text()
+        for expected in ('enum MemoryKind', 'case userPreference = "user_preference"',
+                         'case conversationSummary = "conversation_summary"', 'case appKnowledge = "app_knowledge"',
+                         'case taskHistory = "task_history"', 'case skill', 'case modelPerformance = "model_performance"',
+                         'case diagnosticHistory = "diagnostic_history"', 'case userNote = "user_note"',
+                         'protocol MemoryPersistence', 'final class InMemoryMemoryPersistence',
+                         'final class LocalMemoryStore', 'func search(_ query: MemoryQuery',
+                         'func selectForPrompt(', 'struct MemoryPromptBlock',
+                         'func update(id: UUID', 'func delete(id: UUID)', 'func setDisabled(id: UUID, disabled: Bool)',
+                         'func exportData()', 'func importData(', 'unsupportedVersion', 'indexByKind',
+                         'indexByTag', 'indexByApp', 'recency'):
+            self.assertIn(expected, memory)
+        for forbidden in ('URLSession', 'BacktapeModel'):
+            self.assertNotIn(forbidden, memory)
+        # Prompt block can only be created by selectForPrompt (no public initializer in use elsewhere).
+        self.assertNotIn('MemoryPromptBlock(recordIDs', memory.split('func selectForPrompt')[0])
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalMemoryStoreTests.swift').read_text()
+        for name in ('testAllEightKindsPersistAndReload',
+                     'testRelevanceRankingWeightsTitleBodyImportanceAndRecency',
+                     'testRecencyWeightingFavorsNewerRecords',
+                     'testFullTextSearchRequiresAllTermsAndMatchesCaseInsensitively',
+                     'testMetadataFiltersKindTagAppAndDisabled',
+                     'testUpdateAndDeleteMutateAndPersist',
+                     'testValidationRejectsInvalidRecords',
+                     'testOnlySelectedEnabledRecordsEnterThePrompt',
+                     'testExportImportMergeReplaceAndVersionGuard',
+                     'testReloadRejectsCorruptOrFutureFile'):
+            self.assertIn(name, tests)
+        self.assertIn('InMemoryMemoryPersistence', tests)
+
+    def test_permission_center_grant_refusal_gate_and_untrusted_text(self):
+        permissions = (APP / 'Runtime/LocalPermissionCenter.swift').read_text()
+        for expected in ('enum LocalPermissionKind', 'case screenCapture = "screen_capture"',
+                         'case appInteraction = "app_interaction"', 'case keyboardMouse = "keyboard_mouse"',
+                         'case files', 'case microphone', 'case network', 'case memory',
+                         'case connectors', 'case routines', 'enum PermissionSource',
+                         'case modelText = "model_text"', 'var isOwner: Bool',
+                         'struct ConsequentialConfirmation', 'enum AuthorizationOutcome',
+                         'protocol PermissionPersistence', 'final class LocalPermissionCenter',
+                         'func grant(_ kind: LocalPermissionKind, source: PermissionSource)',
+                         'func revoke(_ kind: LocalPermissionKind', 'func authorize(_ request: PermissionRequest',
+                         'func confirm(_ token: ConsequentialConfirmation, approved: Bool)',
+                         'func authorizeUntrusted(_ proposal: UntrustedToolProposal)',
+                         'grantRefused', 'requiresConfirmation', 'missing permission',
+                         'tools are disabled in settings', 'confirmation was already used',
+                         'confirmation expired', 'confirmation does not match this request'):
+            self.assertIn(expected, permissions)
+        self.assertNotIn('URLSession', permissions)
+        self.assertIn('guard source.isOwner else', permissions)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalPermissionTests.swift').read_text()
+        for name in ('testAllNinePermissionKindsGrantRevokeAndPersist',
+                     'testUntrustedSourcesCanNeverGrantPermissions',
+                     'testEachMissingPermissionRefusalPath',
+                     'testRequestNeedingSeveralPermissionsIsRefusedWhenOneIsMissing',
+                     'testConsequentialActionForcesUserConfirmation',
+                     'testDeclinedExpiredAndMismatchedConfirmationsAreRefused',
+                     'testRevokeOrDisableAfterConfirmationBlocksApproval',
+                     'testUntrustedModelTextCannotGrantOrSkipConfirmation',
+                     'testCorruptPermissionFileFailsToLoad'):
+            self.assertIn(name, tests)
+
+    def test_windows_tauri_screens_cli_table_and_honest_errors(self):
+        main = (ROOT / 'windows/poki-app/src-tauri/src/main.rs').read_text()
+        for command in ('fn app_status()', 'fn list_models(', 'fn chat_send(', 'fn diagnostics(',
+                        'fn get_settings(', 'fn save_settings('):
+            self.assertIn(command, main)
+        self.assertIn('tauri::generate_handler!', main)
+        self.assertIn('Local inference is not available', main)
+        self.assertIn('No reply was generated', main)
+        self.assertIn('FileModelStore', main)
+        self.assertIn('SettingsFile::parse', main)
+        self.assertNotIn('URLSession', main)
+        html = (ROOT / 'windows/poki-app/src/index.html').read_text()
+        for tab in ('id="tab-chat"', 'id="tab-models"', 'id="tab-diagnostics"', 'id="tab-settings"'):
+            self.assertIn(tab, html)
+        for command in ('"chat_send"', '"list_models"', '"diagnostics"', '"get_settings"', '"save_settings"'):
+            self.assertIn(command, html)
+        self.assertIn('Tauri bridge is not available', html)
+        self.assertIn('No models installed in this folder.', html)
+        conf = (ROOT / 'windows/poki-app/src-tauri/tauri.conf.json').read_text()
+        self.assertIn('"withGlobalTauri": true', conf)
+        cli = (ROOT / 'windows/poki-cli/src/lib.rs').read_text()
+        for expected in ('fn table(rows: &[(&str, String)]) -> String', 'Field', 'Value',
+                         'table(&rows)', 'installed_models', 'verified_models'):
+            self.assertIn(expected, cli)
+        cli_tests = cli.split('mod tests')[1]
+        self.assertIn('installed_models', cli_tests)
+        self.assertIn('Field', cli_tests)
+        self.assertIn('| false', cli_tests)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

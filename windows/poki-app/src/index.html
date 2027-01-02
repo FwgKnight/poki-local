@@ -5,24 +5,306 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Poki</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; background: #101418; color: #e8eef5; }
-    h1 { font-size: 1.4rem; }
-    .status { padding: 1rem; border: 1px solid #2d3a47; border-radius: 8px; max-width: 44rem; }
-    code { color: #9fd3ff; }
+    :root { color-scheme: dark; }
+    body { font-family: system-ui, sans-serif; margin: 0; background: #101418; color: #e8eef5; }
+    header { padding: 0.9rem 1.4rem; border-bottom: 1px solid #24303c; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    header h1 { font-size: 1.2rem; margin: 0; }
+    header .badge { font-size: 0.75rem; padding: 0.15rem 0.5rem; border: 1px solid #3a4b5c; border-radius: 999px; color: #9fd3ff; }
+    nav { display: flex; gap: 0.4rem; }
+    nav button { background: #1a2430; color: #e8eef5; border: 1px solid #2d3a47; border-radius: 6px; padding: 0.45rem 0.9rem; cursor: pointer; }
+    nav button.active { border-color: #5aa9e6; color: #9fd3ff; }
+    main { padding: 1.4rem; max-width: 60rem; }
+    section { display: none; }
+    section.visible { display: block; }
+    h2 { font-size: 1.05rem; margin-top: 0; }
+    .card { border: 1px solid #2d3a47; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: #141b22; }
+    label { display: block; margin: 0.5rem 0 0.2rem; font-size: 0.85rem; color: #9aa8b6; }
+    input[type=text], input[type=number], select, textarea { width: 100%; box-sizing: border-box; background: #0d1217; color: #e8eef5; border: 1px solid #2d3a47; border-radius: 6px; padding: 0.5rem; font: inherit; }
+    textarea { min-height: 4.5rem; resize: vertical; }
+    button.action { background: #1f4f78; color: #e8eef5; border: 1px solid #2f6f9f; border-radius: 6px; padding: 0.45rem 0.9rem; cursor: pointer; margin-top: 0.6rem; }
+    button.action.secondary { background: #1a2430; border-color: #2d3a47; }
+    pre, .output { background: #0d1217; border: 1px solid #24303c; border-radius: 6px; padding: 0.7rem; white-space: pre-wrap; word-break: break-word; margin-top: 0.6rem; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid #24303c; }
+    th { color: #9aa8b6; font-weight: 600; }
+    .error { color: #ff9c8a; }
+    .ok { color: #8fe3a8; }
+    .note { color: #9aa8b6; font-size: 0.85rem; }
   </style>
 </head>
 <body>
-  <h1>Poki for Windows</h1>
-  <div class="status">
-    <p>Skeleton only. No local inference backend is connected yet.</p>
-    <ul>
-      <li>Local chat: <code>NOT_STARTED</code></li>
-      <li>Model manager: <code>NOT_STARTED</code></li>
-      <li>llama.cpp backend: <code>PLANNED</code></li>
-      <li>Diagnostics: <code>NOT_STARTED</code></li>
-      <li>Windows automation: <code>NOT_STARTED</code></li>
-    </ul>
-    <p>This page does not send anything to the network. Cloud inference is not used.</p>
-  </div>
+  <header>
+    <h1>Poki for Windows</h1>
+    <span class="badge">source skeleton · NOT_BUILT on Windows yet</span>
+    <nav>
+      <button data-tab="chat">Chat</button>
+      <button data-tab="models">Models</button>
+      <button data-tab="diagnostics">Diagnostics</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+  </header>
+  <main>
+    <p class="note" id="bridgeNote">Checking the Tauri bridge…</p>
+
+    <section id="tab-chat">
+      <h2>Chat</h2>
+      <div class="card">
+        <p class="note">Local chat only. The Rust command returns an explicit error until the llama.cpp backend is linked. Nothing is sent to a network.</p>
+        <label for="chatInput">Message</label>
+        <textarea id="chatInput" placeholder="Ask something locally…"></textarea>
+        <button class="action" id="chatSend">Send</button>
+        <div id="chatLog"></div>
+      </div>
+    </section>
+
+    <section id="tab-models">
+      <h2>Models</h2>
+      <div class="card">
+        <label for="modelsStoreDir">Model store folder (optional)</label>
+        <input type="text" id="modelsStoreDir" placeholder="%POKI_STORE_DIR% or poki-data/models">
+        <button class="action" id="modelsRefresh">Refresh installed models</button>
+        <div id="modelsOutput"></div>
+      </div>
+      <div class="card">
+        <h2>Catalog</h2>
+        <p class="note">Downloads are not implemented on Windows yet. Catalog versions match the shared catalog record.</p>
+        <div id="catalogOutput" class="output">Catalog entries appear in Diagnostics.</div>
+      </div>
+    </section>
+
+    <section id="tab-diagnostics">
+      <h2>Diagnostics</h2>
+      <div class="card">
+        <label for="diagStoreDir">Model store folder (optional)</label>
+        <input type="text" id="diagStoreDir" placeholder="%POKI_STORE_DIR% or poki-data/models">
+        <label for="diagSettingsPath">Settings file (optional)</label>
+        <input type="text" id="diagSettingsPath" placeholder="poki-data/settings.json">
+        <button class="action" id="diagRefresh">Read diagnostics</button>
+        <div id="diagOutput"></div>
+      </div>
+    </section>
+
+    <section id="tab-settings">
+      <h2>Settings</h2>
+      <div class="card">
+        <label for="settingsPath">Settings file path</label>
+        <input type="text" id="settingsPath" value="poki-data/settings.json">
+        <button class="action secondary" id="settingsLoad">Load</button>
+        <label for="settingsProfile">Context profile</label>
+        <select id="settingsProfile">
+          <option value="minimal">minimal</option>
+          <option value="conservative">conservative</option>
+          <option value="balanced">balanced</option>
+          <option value="extended">extended</option>
+        </select>
+        <label for="settingsTokens">Maximum output tokens (1–4096)</label>
+        <input type="number" id="settingsTokens" value="128" min="1" max="4096">
+        <label><input type="checkbox" id="settingsLocalOnly" checked> Local only (no cloud fallback)</label>
+        <label><input type="checkbox" id="settingsDiagnostics"> Save diagnostics history</label>
+        <button class="action" id="settingsSave">Save</button>
+        <div id="settingsOutput"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const invoke = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core.invoke : null;
+      const bridgeNote = document.getElementById("bridgeNote");
+      if (invoke) {
+        bridgeNote.textContent = "Tauri bridge ready. Screens call the Rust commands in this build.";
+      } else {
+        bridgeNote.textContent = "Tauri bridge is not available in this preview. Build and run Poki.exe on Windows to call the Rust commands.";
+        bridgeNote.className = "note error";
+      }
+
+      async function call(command, args) {
+        if (!invoke) throw new Error("Tauri bridge is not available in this preview. Build and run Poki.exe on Windows.");
+        return invoke(command, args || {});
+      }
+
+      function text(value) {
+        const node = document.createElement("div");
+        node.textContent = value;
+        return node;
+      }
+
+      // Tabs
+      const tabs = document.querySelectorAll("nav button");
+      tabs.forEach(function (button) {
+        button.addEventListener("click", function () {
+          tabs.forEach(function (other) { other.classList.remove("active"); });
+          button.classList.add("active");
+          document.querySelectorAll("main section").forEach(function (section) { section.classList.remove("visible"); });
+          document.getElementById("tab-" + button.dataset.tab).classList.add("visible");
+        });
+      });
+      tabs[0].classList.add("active");
+      document.getElementById("tab-chat").classList.add("visible");
+
+      // Chat
+      document.getElementById("chatSend").addEventListener("click", async function () {
+        const input = document.getElementById("chatInput");
+        const log = document.getElementById("chatLog");
+        const prompt = input.value.trim();
+        if (!prompt) { log.replaceChildren(text("Enter a message first.")); return; }
+        const userLine = document.createElement("div");
+        userLine.className = "output";
+        userLine.textContent = "You: " + prompt;
+        log.appendChild(userLine);
+        try {
+          const reply = await call("chat_send", { prompt: prompt });
+          const replyLine = document.createElement("div");
+          replyLine.className = "output ok";
+          replyLine.textContent = "Poki: " + reply;
+          log.appendChild(replyLine);
+        } catch (error) {
+          const errorLine = document.createElement("div");
+          errorLine.className = "output error";
+          errorLine.textContent = "Local reply not available: " + String(error);
+          log.appendChild(errorLine);
+        }
+        input.value = "";
+      });
+
+      // Models
+      document.getElementById("modelsRefresh").addEventListener("click", async function () {
+        const output = document.getElementById("modelsOutput");
+        output.replaceChildren(text("Loading…"));
+        try {
+          const dir = document.getElementById("modelsStoreDir").value.trim();
+          const result = await call("list_models", { storeDir: dir || null });
+          output.replaceChildren();
+          const caption = document.createElement("p");
+          caption.className = "note";
+          caption.textContent = "Store: " + result.store_dir;
+          output.appendChild(caption);
+          if (!result.models.length) {
+            const empty = document.createElement("div");
+            empty.className = "output";
+            empty.textContent = "No models installed in this folder.";
+            output.appendChild(empty);
+            return;
+          }
+          const table = document.createElement("table");
+          const head = document.createElement("tr");
+          ["Model", "Revision", "Size (bytes)", "State"].forEach(function (name) {
+            const th = document.createElement("th");
+            th.textContent = name;
+            head.appendChild(th);
+          });
+          table.appendChild(head);
+          result.models.forEach(function (model) {
+            const row = document.createElement("tr");
+            [model.id, model.revision, String(model.size_bytes), model.verified ? "verified" : "unverified"].forEach(function (value) {
+              const td = document.createElement("td");
+              td.textContent = value;
+              row.appendChild(td);
+            });
+            table.appendChild(row);
+          });
+          output.appendChild(table);
+        } catch (error) {
+          output.replaceChildren();
+          const line = document.createElement("div");
+          line.className = "output error";
+          line.textContent = "Cannot list models: " + String(error);
+          output.appendChild(line);
+        }
+      });
+
+      // Diagnostics
+      document.getElementById("diagRefresh").addEventListener("click", async function () {
+        const output = document.getElementById("diagOutput");
+        output.replaceChildren(text("Loading…"));
+        try {
+          const storeDir = document.getElementById("diagStoreDir").value.trim();
+          const settingsPath = document.getElementById("diagSettingsPath").value.trim();
+          const result = await call("diagnostics", { storeDir: storeDir || null, settingsPath: settingsPath || null });
+          const rows = [
+            ["Provider", result.provider],
+            ["Provider loaded", String(result.provider_loaded)],
+            ["Backend", result.backend],
+            ["Acceleration", result.acceleration],
+            ["GPU offload", String(result.gpu_offload)],
+            ["Catalog version", result.catalog_version],
+            ["Store folder", result.store_dir],
+            ["Installed models", String(result.installed_models)],
+            ["Verified models", String(result.verified_models)],
+            ["Installed bytes", String(result.installed_bytes)],
+            ["Settings", result.settings ? JSON.stringify(result.settings) : (result.settings_error || "not loaded")]
+          ];
+          const table = document.createElement("table");
+          rows.forEach(function (pair) {
+            const row = document.createElement("tr");
+            const key = document.createElement("th");
+            key.textContent = pair[0];
+            const value = document.createElement("td");
+            value.textContent = pair[1];
+            row.appendChild(key);
+            row.appendChild(value);
+            table.appendChild(row);
+          });
+          output.replaceChildren(table);
+        } catch (error) {
+          output.replaceChildren();
+          const line = document.createElement("div");
+          line.className = "output error";
+          line.textContent = "Cannot read diagnostics: " + String(error);
+          output.appendChild(line);
+        }
+      });
+
+      // Settings
+      const fields = {
+        localOnly: document.getElementById("settingsLocalOnly"),
+        contextProfile: document.getElementById("settingsProfile"),
+        maxOutputTokens: document.getElementById("settingsTokens"),
+        diagnosticsEnabled: document.getElementById("settingsDiagnostics")
+      };
+      function showSettings(settings, prefix) {
+        fields.localOnly.checked = !!settings.local_only;
+        fields.contextProfile.value = settings.context_profile;
+        fields.maxOutputTokens.value = settings.max_output_tokens;
+        fields.diagnosticsEnabled.checked = !!settings.diagnostics_enabled;
+        const output = document.getElementById("settingsOutput");
+        output.replaceChildren(text(prefix + "\n" + JSON.stringify(settings, null, 2)));
+      }
+      document.getElementById("settingsLoad").addEventListener("click", async function () {
+        const output = document.getElementById("settingsOutput");
+        output.replaceChildren(text("Loading…"));
+        try {
+          const settings = await call("get_settings", { settingsPath: document.getElementById("settingsPath").value.trim() });
+          showSettings(settings, "Loaded settings:");
+        } catch (error) {
+          output.replaceChildren();
+          const line = document.createElement("div");
+          line.className = "output error";
+          line.textContent = String(error);
+          output.appendChild(line);
+        }
+      });
+      document.getElementById("settingsSave").addEventListener("click", async function () {
+        const output = document.getElementById("settingsOutput");
+        const payload = JSON.stringify({
+          schemaVersion: 1,
+          localOnly: fields.localOnly.checked,
+          contextProfile: fields.contextProfile.value,
+          maxOutputTokens: Number(fields.maxOutputTokens.value),
+          diagnosticsEnabled: fields.diagnosticsEnabled.checked
+        });
+        try {
+          const settings = await call("save_settings", { settingsPath: document.getElementById("settingsPath").value.trim(), json: payload });
+          showSettings(settings, "Saved settings:");
+        } catch (error) {
+          output.replaceChildren();
+          const line = document.createElement("div");
+          line.className = "output error";
+          line.textContent = String(error);
+          output.appendChild(line);
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

@@ -1,10 +1,11 @@
 # Development status
 
-Updated: 2027-01-02 (turn 5). Branch `local-debug`. Turn 1 batch is at
+Updated: 2027-01-02 (turn 6). Branch `local-debug`. Turn 1 batch is at
 `011ee96a0bc6c5679d87a968e64c4888348a6041`, turn 2 at
 `428fbfa3bc17f61ced33a53b855934ebd6bea41e`, turn 3 at
 `c78cbbc491e20ab97889c2803e69ada07e03be46`, turn 4 at
-`b10425f292c19d8cb254af5f94854041d163a754`, and turn 5 is the next commit (id in the turn 5
+`b10425f292c19d8cb254af5f94854041d163a754`, turn 5 at
+`4901bf140b7e1064bcc4f305db75236a854afa31`, and turn 6 is the next commit (id in the turn 6
 handoff message; pushed by the helper route).
 
 Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNED`,
@@ -14,10 +15,11 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 
 - Workflow run `53237023881`, "Poki Local - approved regression and IPA", attempt 3, job `165026955251`.
 - Head commit of that run: `df37b110fd1b107dd625c190ab4c5c124ffa4245` (older than branch head).
-- State at last check (turn 5): step 7 "Fork-specific regression tests" completed success at
+- State at last check (turn 6): step 7 "Fork-specific regression tests" completed success at
   12:42:09Z after about 86 minutes; step 9 "Build unsigned external IPA using upstream pinned
-  toolchain" started 12:42:11Z; the run was still in progress at the turn 5 check. No macOS or
-  Windows run was started.
+  toolchain" started 12:42:11Z; the run was still in progress at the turn 6 check (about 95+
+  minutes on step 9). The compile-proof job (adding new Swift suites and dispatching) was
+  skipped because the approved run is still active. No macOS or Windows run was started.
 - Job logs are not readable without repository admin rights (API returns 403). The exact hang
   cause is therefore not established.
 - The only remote run started was helper run `53298332318` on `ubuntu-latest` (push helper,
@@ -52,7 +54,10 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 | Poki Setup (existing desktop companion) | upstream | not the Windows Poki edition |
 | Model catalog / manager (catalog record, installed list with real storage accounting, download queue, pause/resume, retry, partial-file resume, size + SHA-256 check when hash present, revision pinning, atomic completion marker, incomplete cleanup, local directory import) | IMPLEMENTED_UNVERIFIED | `LocalModelManager.swift`; 12 fake-filesystem/fake-source tests; not wired to UI or `BacktapeModel`; real download adapter not written; iPhone evidence needed |
 | Benchmark lab (quick/standard/extended/coding/reasoning/tool calling/sustained profiles, strict records, versioned history, CSV/JSON export, workload comparison guard) | IMPLEMENTED_UNVERIFIED | `LocalBenchmarkLab.swift`; 7 tests with fixed-timing fake backend; no real MLX benchmark run; no device numbers |
-| Shared settings file (JSON, schema in `shared/contracts/settings.schema.json`) | IMPLEMENTED_UNVERIFIED | Swift `LocalSettingsFile` + Rust `SettingsFile`; both parse the same fields; not yet wired to the app settings UI |
+| Shared settings file (JSON, schema in `shared/contracts/settings.schema.json`) | IMPLEMENTED_UNVERIFIED | Swift `LocalSettingsFile` + Rust `SettingsFile`; both parse the same fields; Windows Settings screen calls `get_settings`/`save_settings` (not compiled) |
+| Persistent memory store (8 kinds, index, full-text search, metadata filters, recency/relevance ranking, selected-only prompt block, delete/disable/export/import) | IMPLEMENTED_UNVERIFIED | `LocalMemoryStore.swift`; 10 tests with `InMemoryMemoryPersistence`; not wired to chat or UI; iPhone evidence needed |
+| Granular permissions + consequential-action gate (9 permission kinds, owner-only grants, persisted grants, refusal paths, untrusted-content rule) | IMPLEMENTED_UNVERIFIED | `LocalPermissionCenter.swift`; 9 tests; not wired to the real tool dispatcher yet |
+| Windows Tauri UI skeleton (chat, models, diagnostics, settings screens calling Rust commands) + `poki-cli` table diagnostics | IMPLEMENTED_UNVERIFIED | `windows/poki-app/src/index.html` + `src-tauri/src/main.rs`; NOT_BUILT; never run on Windows; chat returns explicit not-available error |
 | Windows headless CLI (`poki-cli list-models`, `diagnostics`) | IMPLEMENTED_UNVERIFIED | `windows/poki-cli`; 3 tests pass on Linux; not run on Windows |
 | llama.cpp backend | PLANNED | feasibility assessment only; `llama-cpp` feature flag and CPU-only provider stub exist |
 | Vision, speech, persistent memory, scheduling | PLANNED | roadmap P4+ |

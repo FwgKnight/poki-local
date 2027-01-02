@@ -80,6 +80,26 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   a device measurement until it comes from a real run on the target iPhone.
 - The real download adapter (system HTTP client) is not written; only the rule layer exists.
 
+## KI-010 Swift has never been compiled in this environment
+
+- Status: `BLOCKED_EXTERNAL` (compile proof pending the approved workflow).
+- All new Swift files (turns 1-6: isolation, diagnostics, lifecycle, validation lab, model
+  manager, benchmark lab, settings, memory store, permission center) were checked by structure
+  and brace balance only. No Swift compiler or Xcode ran here.
+- The compile proof needs new suite entries in `poki-local-approved.yml` and one dispatch of
+  that workflow after the active approved run ends. Both were skipped this turn because run
+  `53237023881` is still in progress on step 9.
+- Expect real compiler errors on the first dispatch. Fix them from the real compiler messages,
+  push, and dispatch once per attempt. Do not count any of this Swift as running until then.
+
+## KI-011 Memory store and permissions are not wired to the live app
+
+- Status: `IMPLEMENTED_UNVERIFIED`.
+- `LocalMemoryStore` and `LocalPermissionCenter` are pure rule layers with fake persistence
+  tests. The chat path does not read memory yet, and the real tool dispatcher does not call the
+  permission center yet. Do not report them as active protections on the iPhone until wired and
+  tested on the device.
+
 ## KI-007 Physical-device gates
 
 - Status: `EXTERNAL_VALIDATION_PENDING` / `BLOCKED_EXTERNAL`.

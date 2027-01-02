@@ -12,12 +12,12 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 20 tests, OK (exit 0) on 2027-01-02 (turn 5) |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 23 tests, OK (exit 0) on 2027-01-02 (turn 6) |
 | JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 10 contract files valid, exit 0 on 2027-01-02 (turn 5) |
-| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 23 passed, 0 failed (Linux only, turn 5) |
-| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 5 passed, 0 failed (Linux only, turn 5) |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 23 passed, 0 failed (Linux only, turn 6) |
+| Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 5 passed, 0 failed (Linux only, turn 6) |
 | Rust `poki-inference` with `llama-cpp` feature flag | `cargo test --manifest-path windows/poki-inference/Cargo.toml --features llama-cpp` | 5 passed, 0 failed (Linux only, turn 5) |
-| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 5) |
+| Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 6) |
 | `desktop/` workspace metadata | `cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml` | exit 0 (workspace untouched) |
 
 No Swift compile, no Xcode test, no device run, no Windows run was possible here. The Rust
@@ -66,6 +66,20 @@ Added in turn 5 (pure, no MLX, not in the workflow filter yet):
 - `LocalSettingsFile` is checked inside `LocalModelManagerTests` against the shared schema keys.
 - No workflow suite entry was added because `poki-local-approved.yml` must not be edited while
   the approved run is active. Add these suites after the run ends.
+
+Added in turn 6 (pure, no MLX, not in the workflow filter yet — approved run still active):
+- `LocalMemoryStoreTests` (10 tests) with `InMemoryMemoryPersistence`: all 8 memory kinds persist
+  and reload, relevance ranking (title 3, tags 2, body 1, importance, 30-day recency), recency
+  weighting, all-term case-insensitive search, kind/tag/app/disabled filters, update and delete,
+  validation, only selected enabled records enter the prompt block, export/import merge/replace
+  with version guard, corrupt/future file rejection.
+- `LocalPermissionTests` (9 tests): all 9 permission kinds grant/revoke/persist, untrusted
+  sources cannot grant or revoke, every missing-permission refusal path, multi-permission
+  refusal, consequential-action forced confirmation, declined/expired/mismatched/reused
+  confirmation refusals, revoke or global disable after confirmation, untrusted model text
+  cannot grant or skip confirmation, corrupt/future permission file fails to load.
+- The Tauri shell screens and the `poki-cli` table output are checked by source structure only.
+  They were not compiled or run on Windows.
 - `LocalValidationLabTests` (16 tests): deterministic arithmetic/instruction/structured checks
   pass under the extended profile, wrong answers fail by category, profile check counts,
   JSON Schema subset validation, one regression test per mock tool case (8) plus extra

@@ -54,6 +54,18 @@ fn list_models(args: &[String]) -> (i32, String) {
     (0, lines.join("\n"))
 }
 
+/// Renders rows as a plain-text table: `Field | Value` with a separator line.
+fn table(rows: &[(&str, String)]) -> String {
+    let width = rows.iter().map(|(key, _)| key.len()).max().unwrap_or(0).max("Field".len());
+    let mut out = String::new();
+    out.push_str(&format!("{:<width$} | {}\n", "Field", "Value", width = width));
+    out.push_str(&format!("{}|{}\n", "-".repeat(width + 1), "-".repeat(20)));
+    for (key, value) in rows {
+        out.push_str(&format!("{:<width$} | {}\n", key, value, width = width));
+    }
+    out.trim_end().to_string()
+}
+
 fn diagnostics(args: &[String]) -> (i32, String) {
     let dir = store_dir(args);
     let store = FileModelStore::new(&dir);
@@ -61,32 +73,33 @@ fn diagnostics(args: &[String]) -> (i32, String) {
     let verified = models.iter().filter(|model| model.verified).count();
     let total_bytes: u64 = models.iter().map(|model| model.size_bytes).sum();
     let provider = WindowsCpuProvider::new();
-    let mut lines = vec![
-        "Poki Windows headless diagnostics (source build, not a Windows runtime test)".to_string(),
-        format!("provider: {}", provider.name()),
-        format!("provider_loaded: {}", provider.is_loaded()),
-        format!("backend: {}", WindowsCpuProvider::REASON),
-        format!("acceleration: {}", WindowsCpuProvider::intended_acceleration()),
-        format!("gpu_offload: {}", WindowsCpuProvider::gpu_offload_supported()),
-        format!("catalog_version: {}", BUILTIN_CATALOG.version),
-        format!("catalog_models: {}", BUILTIN_CATALOG.entries.iter().map(|entry| entry.id).collect::<Vec<_>>().join(",")),
-        format!("store_dir: {dir}"),
-        format!("installed_models: {}", models.len()),
-        format!("verified_models: {verified}"),
-        format!("installed_bytes: {total_bytes}"),
+    let mut rows: Vec<(&str, String)> = vec![
+        ("provider", provider.name().to_string()),
+        ("provider_loaded", provider.is_loaded().to_string()),
+        ("backend", WindowsCpuProvider::REASON.to_string()),
+        ("acceleration", WindowsCpuProvider::intended_acceleration().to_string()),
+        ("gpu_offload", WindowsCpuProvider::gpu_offload_supported().to_string()),
+        ("catalog_version", BUILTIN_CATALOG.version.to_string()),
+        ("catalog_models", BUILTIN_CATALOG.entries.iter().map(|entry| entry.id).collect::<Vec<_>>().join(",")),
+        ("store_dir", dir),
+        ("installed_models", models.len().to_string()),
+        ("verified_models", verified.to_string()),
+        ("installed_bytes", total_bytes.to_string()),
     ];
     if let Some(path) = option(args, "--settings") {
         match std::fs::read_to_string(&path) {
             Ok(text) => match SettingsFile::parse(&text) {
-                Ok(settings) => lines.push(format!("settings: {}", settings.to_json())),
+                Ok(settings) => rows.push(("settings", settings.to_json())),
                 Err(error) => return (1, format!("error: cannot read settings file {path}: {error}")),
             },
             Err(error) => return (1, format!("error: cannot open settings file {path}: {error}")),
         }
     } else {
-        lines.push(format!("settings: defaults {}", SettingsFile::default().to_json()));
+        rows.push(("settings", format!("defaults {}", SettingsFile::default().to_json())));
     }
-    (0, lines.join("\n"))
+    let mut lines = vec!["Poki Windows headless diagnostics (source build, not a Windows runtime test)".to_string()];
+    lines.push(table(&rows));
+    (0, lines.join("\n\n"))
 }
 
 #[cfg(test)]
@@ -139,15 +152,16 @@ mod tests {
             .unwrap();
         let (code, output) = run(&args(&["diagnostics", "--store", &dir]));
         assert_eq!(code, 0);
-        assert!(output.contains("provider_loaded: false"));
-        assert!(output.contains("backend: llama.cpp library is not linked"));
-        assert!(output.contains("acceleration: cpu_only"));
-        assert!(output.contains("gpu_offload: false"));
-        assert!(output.contains("catalog_version: 2027-01-02.1"));
-        assert!(output.contains("installed_models: 1"));
-        assert!(output.contains("verified_models: 1"));
-        assert!(output.contains("installed_bytes: 3"));
-        assert!(output.contains("settings: defaults"));
+        assert!(output.contains("Field") && output.contains("Value") && output.contains("|"), "{output}");
+        assert!(output.contains("provider_loaded") && output.contains("| false"), "{output}");
+        assert!(output.contains("backend") && output.contains("llama.cpp library is not linked"));
+        assert!(output.contains("acceleration") && output.contains("| cpu_only"));
+        assert!(output.contains("gpu_offload") && output.contains("| false"));
+        assert!(output.contains("catalog_version") && output.contains("| 2027-01-02.1"));
+        assert!(output.contains("installed_models") && output.contains("| 1"));
+        assert!(output.contains("verified_models") && output.contains("| 1"));
+        assert!(output.contains("installed_bytes") && output.contains("| 3"));
+        assert!(output.contains("settings") && output.contains("defaults"));
 
         // A valid shared-format settings file is read and shown.
         let settings_path = std::path::Path::new(&dir).join("settings.json");

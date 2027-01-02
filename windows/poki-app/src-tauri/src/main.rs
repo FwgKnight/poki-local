@@ -158,6 +158,13 @@ fn chat_send(prompt: String) -> Result<String, String> {
     }
 }
 
+/// Metadata-only cloud inference diagnostics. Windows has no cloud client, so this reports that
+/// plainly and sends nothing. No network call and no claim of Instant or unmetered inference.
+#[tauri::command]
+fn cloud_diagnostics() -> String {
+    poki_core::cloud_diagnostics::CloudDiagnosticsReport::windows_unavailable().lines().join("\n")
+}
+
 /// Metadata-only diagnostics from the provider, catalog and model store. Optional settings path:
 /// a missing or invalid settings file is reported in `settings_error`, not hidden.
 #[tauri::command]
@@ -225,6 +232,7 @@ fn main() {
             list_models,
             chat_send,
             diagnostics,
+            cloud_diagnostics,
             math_answer,
             get_settings,
             save_settings

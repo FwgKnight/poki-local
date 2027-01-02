@@ -223,11 +223,22 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   quick-reply level, not a published model ID. Poki's ChatGPT model list has no Instant id or mode
   field. Not officially stated: whether any private backend id exists for Codex-sign-in clients;
   this is not assumed. Audit and sources: `docs/cloud-models-audit.md` (2027-01-02).
+- **Turn 22 update:** newer official docs are recorded in `docs/cloud-gpt62-instant-research.md`.
+  The official open-source route uses `client_id=dynamic_agent_client`, PKCE S256, loopback
+  `127.0.0.1` only, and scope `chatgpt.tokens.use.direct`. The plan Responses route lists
+  `low, medium, high, xhigh, max`; `none` is rejected. There is no `instant` effort value or
+  Instant model id. Text chats on Instant are unlimited inside ChatGPT and Codex only, subject to
+  abuse safeguards; third-party app plan requests use the plan's included allowance or applicable
+  credits, and OpenAI does not silently switch billing paths. Never call `low` Instant. Full
+  routing audit and controlled test matrix: `docs/cloud-inference-routing-audit.md`.
 - Subscription use in third-party apps needs a participating app and owner approval, uses the
   plan's included allowance or applicable credits, and does not include API billing. Do not claim
   unlimited Instant use.
 - Diagnostics added: `CloudRequestDiagnostics` logs provider, requested model, served model when
-  reported, reasoning setting and available usage figures (metadata only).
+  reported, reasoning setting and available usage figures (metadata only). Turn 22 adds auth
+  method, verified vs inferred/unavailable fields, metering status (not verified unless the
+  provider reports it), latency, routing decision, escalation/fallback history and subscription
+  error guidance, on iOS and Windows (Windows reports cloud not implemented).
 
 
 ## KI-024 First-token latency remains unverified until the iPhone run

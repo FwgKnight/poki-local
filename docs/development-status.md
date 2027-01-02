@@ -74,6 +74,30 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 | llama.cpp backend | PLANNED | feasibility assessment only; `llama-cpp` feature flag and CPU-only provider stub exist |
 | Vision, speech, persistent memory, scheduling | PLANNED | roadmap P4+ |
 
+## Turn 22: GPT-6.2 Sol Instant research, routing audit, cloud diagnostics and Windows icon
+
+Status: docs and source only (`IMPLEMENTED_UNVERIFIED` for Swift/Windows UI); Rust core and CLI
+unit tests run on Linux only, not Windows proof. No cloud request, paid API credit or plan usage
+was consumed. Unlimited Instant through third-party integration is not supported by official docs;
+no Instant id or mode is shipped and `low` is never called Instant. Research:
+`docs/cloud-gpt62-instant-research.md`. Audit and matrix:
+`docs/cloud-inference-routing-audit.md` (all tests `NOT_RUN_PENDING_OWNER_APPROVAL`).
+
+- iOS cloud diagnostics extended in `Chat/CloudRequestDiagnostics.swift` (auth, requested/served
+  model verified flag, requested/confirmed effort, execution, metering not verified, allowance
+  impact, latency, routing, escalation/fallback history, verified vs inferred/unavailable fields,
+  subscription error guidance, bounded metadata-only log). Dedicated view
+  `Debug/CloudInferenceDiagnosticsView.swift` linked from `Debug/AdvancedDiagnosticsView.swift`.
+- Windows parity diagnostics: `windows/poki-core/src/cloud_diagnostics.rs`, `poki-cli
+  cloud-diagnostics`, Tauri `cloud_diagnostics` command and diagnostics tab card. It reports
+  honestly that Windows has no cloud client and makes no network call.
+- Windows portable ZIP icon fix: added real `windows/poki-app/src-tauri/icons/icon.ico` from the
+  existing `PokiFace.png` asset (256x256 ICO). The Windows workflow was dispatched once; result in
+  the turn 22 report.
+- Swift tests added but not compiled: four new tests in `CloudRequestDiagnosticsTests.swift`.
+- Rust tests added: `cloud_diagnostics` tests in `poki-core`, one CLI test.
+- Structural check: `test_turn22_cloud_instant_research_audit_diagnostics_and_icon`.
+
 ## What this environment can and cannot check
 
 - Available here: Linux VM, Node 24, Python 3, git, Rust toolchain in `~/.cargo/bin`, no Swift, no Xcode, no Windows.
@@ -116,7 +140,7 @@ Owner on-device evidence (iPhone 16 Pro Max, iOS 27.2.1, signed IPA): `14 x 93?`
 | Item | Status | Evidence and gaps |
 | --- | --- | --- |
 | Compile new Swift code (turns 9 and 10) | NOT STARTED | Run `53307500849` (older head `ee337330`) is still `in_progress` on step 7; no new run dispatched |
-| ChatGPT "GPT-6.2 Sol Instant" audit | AUDIT COMPLETE | `docs/cloud-models-audit.md`; official OpenAI docs list `gpt-6.2-sol`, not an Instant model id; Instant is a ChatGPT app mode; no cloud model added, no paid API use |
+| ChatGPT "GPT-6.2 Sol Instant" audit | AUDIT COMPLETE | `docs/cloud-models-audit.md`; official OpenAI docs list `gpt-6.2-sol`, not an Instant model id; Instant is a ChatGPT app mode; no cloud model added, no paid API use. Turn 22 newer official docs and detailed routing audit: `docs/cloud-gpt62-instant-research.md`, `docs/cloud-inference-routing-audit.md`; no cloud calls, matrix NOT_RUN_PENDING_OWNER_APPROVAL |
 | Cloud request diagnostics | IMPLEMENTED_UNVERIFIED | `Chat/CloudRequestDiagnostics.swift`: provider, requested model, served model when reported, reasoning setting, usage figures (input, output, total, cached); wired in `PiLoop.swift` (ChatGPT/Codex stream) and `OpenAIClient.swift` (OpenAI key); metadata only, never prompt or reply text; local-only mode still blocks all cloud providers; Swift tests added, not compiled |
 | First-token latency breakdown, source only | IMPLEMENTED_UNVERIFIED | `Runtime/LocalInferenceTimings.swift` with 16 distinct marks (model load, tokenizer load, weight load, backend init, warmup, template render, prefill start/end, first token, generation end), cold vs warm report in benchmark lab, marks in `BacktapeModel` behind flag `poki.local.timing.splitFirstToken` (default off, no behaviour change when off); tokenizer load, backend init and warmup are not separately observable inside the MLX factory call, so those marks are defined but not emitted yet; 7 tests added, not compiled |
 

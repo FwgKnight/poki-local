@@ -111,6 +111,7 @@ final class OpenAIClient: ModelClient {
         }
         let config = Self.requestConfiguration(for: model)
         let body = requestBody(instructions: instructions, tools: tools)
+        let started = Date()
         let (status, json, data) = try await postJSON(Self.endpoint, headers: requestHeaders(), body: body, key: key, provider: "OpenAI")
         guard (200..<300).contains(status), let json else {
             let text = apiErrorText(json, data, key: key)
@@ -130,7 +131,10 @@ final class OpenAIClient: ModelClient {
         }
         CloudRequestDiagnostics.record(CloudRequestDiagnostics.report(
             provider: "OpenAI (API key)", requestedModel: model,
-            reasoningSetting: config.reasoningEffort, response: json))
+            reasoningSetting: config.reasoningEffort, response: json,
+            authenticationMethod: "API key",
+            latencyMs: max(0, Int(Date().timeIntervalSince(started) * 1000)),
+            routingDecision: "Direct api.openai.com/v1/responses request. No automatic model escalation."))
         let output = json["output"] as? [[String: Any]] ?? []
         input.append(contentsOf: output)
         var texts: [String] = []

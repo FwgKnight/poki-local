@@ -226,3 +226,21 @@ No preloaded app knowledge is shipped.
 | No app-specific knowledge shipped | IMPLEMENTED_UNVERIFIED | Source and tests contain no app-specific rules or answers |
 | DragonSanGuo marked only as first live target with zero preloaded knowledge | IMPLEMENTED_UNVERIFIED | Method and tracker only; no DragonSanGuo knowledge in source |
 | Real benchmark results on a phone | PLANNED | Needs Xcode compile and owner live runs |
+
+## Cloud inference routing and Instant audit (turn 22, source/docs only, no cloud calls)
+
+All items are `IMPLEMENTED_UNVERIFIED` or audit-only. No cloud request, paid credit or plan usage
+was consumed. Unlimited Instant is not supported by official third-party docs; no Instant id or
+mode is shipped, and `low` is never called Instant. Full evidence and matrix:
+`docs/cloud-inference-routing-audit.md`; research: `docs/cloud-gpt62-instant-research.md`.
+
+| Item | Status | Notes |
+|---|---|---|
+| Existing cloud pipeline audit with file/line evidence | AUDIT COMPLETE | iOS ChatGPT uses Codex path to `chatgpt.com/backend-api/codex/responses`; OpenAI key path uses `api.openai.com/v1/responses`; Windows has no cloud client |
+| GPT-6.2 Sol Instant availability | BLOCKED_EXTERNAL | No official Instant model id or effort; plan route uses `low..max`, not `none`/`instant`; third-party plan use is allowance/credits, not unlimited |
+| Controlled verification matrix (10 tests) | NOT_RUN_PENDING_OWNER_APPROVAL | No cloud request made; every row marked `NOT_RUN_PENDING_OWNER_APPROVAL` in the audit doc |
+| Instant-first operating mode | NOT_IMPLEMENTED | Conditional on genuine Instant support; not supported. Existing Local Only/Hybrid/Automatic modes remain unchanged |
+| Cloud inference diagnostics (iOS) | IMPLEMENTED_UNVERIFIED | `CloudRequestDiagnostics` extended: auth, requested/served model with verified flag, requested/confirmed effort, execution, metering (not verified), allowance impact, latency, routing, escalation/fallback, verified vs inferred fields, subscribed error guidance; dedicated `CloudInferenceDiagnosticsView`; Swift not compiled |
+| Cloud inference diagnostics (Windows) | IMPLEMENTED_UNVERIFIED | `cloud_diagnostics.rs`: equivalent metadata report with honest `windows_unavailable` status; `poki-cli cloud-diagnostics` and Tauri diagnostics card; Linux tests only, Windows run reported separately |
+| Windows portable icon fix | IMPLEMENTED_UNVERIFIED | Real `windows/poki-app/src-tauri/icons/icon.ico` from existing `PokiFace.png`; workflow dispatched once, result in turn 22 report |
+| Remaining verification | PLANNED | Owner approval for matrix; iPhone/Xcode compile; Windows workflow result; future official Instant support or approved migration to open-source SIWC route |

@@ -4,6 +4,7 @@
 //! Windows. No network, no UI, no platform calls.
 
 pub mod catalog;
+pub mod cloud_diagnostics;
 pub mod diagnostics;
 pub mod inference;
 pub mod json;

@@ -1451,5 +1451,114 @@ class LocalSourceChecks(unittest.TestCase):
             self.assertIn(expected, tracker)
 
 
+    def test_turn22_cloud_instant_research_audit_diagnostics_and_icon(self):
+        research = (ROOT / 'docs/cloud-gpt62-instant-research.md').read_text()
+        for expected in ('https://developers.openai.com/siwc/token-sharing-open-source',
+                         'client_id=dynamic_agent_client', 'ext_agent_host_id', 'PKCE S256',
+                         '127.0.0.1', 'no localhost', 'chatgpt.tokens.use.direct',
+                         'https://auth.openai.com/api/accounts/authorize',
+                         'https://auth.openai.com/api/accounts/oauth/token',
+                         'https://api.openai.com/v1/models', 'visibility: "list"', 'slug',
+                         'https://api.openai.com/v1/responses', 'store: false', 'stream: true',
+                         'previous_response_id', 'no system message items' if False else 'system message items',
+                         'max_output_tokens', 'prompt_cache_retention', 'additional_tools',
+                         'backend-api', 'gpt-6.2-sol', 'low`, `medium`, `high`, `xhigh`, `max',
+                         'models.dev', 'subscription_sharing_unsupported_capability',
+                         'unlimited inside ChatGPT and Codex only', 'subscription_sharing_usage_limit_exceeded',
+                         'subscription_sharing_usage_unavailable', 'subscription_sharing_route_not_supported',
+                         'subscription_sharing_user_not_eligible', 'Never ship a hidden Instant guess',
+                         'Never call `low` Instant'):
+            self.assertIn(expected, research)
+        audit_doc = (ROOT / 'docs/cloud-inference-routing-audit.md').read_text()
+        for expected in ('NOT_RUN_PENDING_OWNER_APPROVAL', 'T1', 'T10', 'No, not through documented third-party integration',
+                         'chatgpt.com/backend-api/codex/responses', 'api.openai.com/v1/responses',
+                         'Windows has no cloud inference', 'SessionNamer', 'OpenAIClient.swift:23',
+                         'PiLoop.swift:66-71', 'ModelKeys.swift:100-105', 'ModelKeys.swift:513-518',
+                         'auth.openai.com/api/accounts/authorize', 'docs/cloud-gpt62-instant-research.md'):
+            self.assertIn(expected, audit_doc)
+        old_audit = (ROOT / 'docs/cloud-models-audit.md').read_text()
+        self.assertIn('docs/cloud-gpt62-instant-research.md', old_audit)
+        self.assertIn('docs/cloud-inference-routing-audit.md', old_audit)
+        known = (ROOT / 'docs/known-issues.md').read_text()
+        ki = known.split('## KI-023')[1].split('## KI-024')[0]
+        for expected in ('docs/cloud-gpt62-instant-research.md', 'dynamic_agent_client',
+                         'chatgpt.tokens.use.direct', 'Never call `low` Instant',
+                         'docs/cloud-inference-routing-audit.md'):
+            self.assertIn(expected, ki)
+        cloud = (APP / 'Chat/CloudRequestDiagnostics.swift').read_text()
+        for expected in ('struct CloudRequestReport', 'authenticationMethod', 'servedModelVerified',
+                         'requestedReasoningEffort', 'confirmedReasoningEffort', 'confirmedReasoningEffortVerified',
+                         'executionLocation', 'meteringStatus', 'usageAllowanceImpact', 'latencyMs',
+                         'routingDecision', 'escalationHistory', 'fallbackHistory', 'verifiedFields',
+                         'inferredOrUnavailableFields', 'final class CloudDiagnosticsLog',
+                         'func errorGuidance(code: String)', 'subscription_sharing_usage_limit_exceeded',
+                         'subscription_sharing_usage_unavailable', 'subscription_sharing_unsupported_capability',
+                         'subscription_sharing_route_not_supported', 'subscription_sharing_user_not_eligible',
+                         'not verified; provider response does not report billing or allowance'):
+            self.assertIn(expected, cloud)
+        cloud_lower = cloud.lower()
+        self.assertNotIn('= "unlimited"', cloud_lower)
+        self.assertNotIn('= "unmetered"', cloud_lower)
+        self.assertNotIn('instant"', cloud_lower)
+        view = (ROOT / 'native/ios-app/Poki/Debug/CloudInferenceDiagnosticsView.swift').read_text()
+        for expected in ('struct CloudInferenceDiagnosticsView', 'Authentication method', 'Actual serving model',
+                         'Metered or unmetered', 'Usage allowance impact', 'Response latency',
+                         'Routing decisions', 'Escalation history', 'Fallback history',
+                         'CloudDiagnosticsLog.shared.reportLines()', 'never labels a route unlimited or unmetered'):
+            self.assertIn(expected, view)
+        advanced = (ROOT / 'native/ios-app/Poki/Debug/AdvancedDiagnosticsView.swift').read_text()
+        self.assertIn('CloudInferenceDiagnosticsView()', advanced)
+        tests = (ROOT / 'native/ios-app/PokiTests/CloudRequestDiagnosticsTests.swift').read_text()
+        for name in ('testReportSeparatesVerifiedServerFieldsFromInferredFieldsAndNeverClaimsUnmetered',
+                     'testMissingServerFieldsAreMarkedInferredAndFallbackModelIsNotVerified',
+                     'testSubscriptionErrorGuidanceCoversAllDocumentedCodesWithoutBillingSwitch',
+                     'testCloudDiagnosticsLogStoresOnlyMetadataAndIgnoresReplyText'):
+            self.assertIn(name, tests)
+        rust = (ROOT / 'windows/poki-core/src/cloud_diagnostics.rs').read_text()
+        for expected in ('pub struct CloudDiagnosticsReport', 'windows_unavailable', 'served_model_verified',
+                         'confirmed_reasoning_effort_verified', 'metering_status', 'usage_allowance_impact',
+                         'escalation_history', 'fallback_history', 'verified_fields',
+                         'inferred_or_unavailable_fields', 'pub fn subscription_error_guidance',
+                         'not verified; no cloud request is made', 'Cloud inference is not implemented on Windows. No request is sent.'):
+            self.assertIn(expected, rust)
+        rust_lower = rust.lower()
+        self.assertNotIn('= "unlimited"', rust_lower)
+        self.assertNotIn('= "unmetered"', rust_lower)
+        lib = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        self.assertIn('pub mod cloud_diagnostics;', lib)
+        cli = (ROOT / 'windows/poki-cli/src/lib.rs').read_text()
+        for expected in ('"cloud-diagnostics" => cloud_diagnostics', 'fn cloud_diagnostics(args:',
+                         'cloud_diagnostics_is_honest_about_no_windows_cloud_client'):
+            self.assertIn(expected, cli)
+        main_rs = (ROOT / 'windows/poki-app/src-tauri/src/main.rs').read_text()
+        for expected in ('fn cloud_diagnostics() -> String', 'CloudDiagnosticsReport::windows_unavailable()',
+                         'cloud_diagnostics,'):
+            self.assertIn(expected, main_rs)
+        html = (ROOT / 'windows/poki-app/src/index.html').read_text()
+        for expected in ('Cloud inference diagnostics', 'cloudDiagRefresh', 'call("cloud_diagnostics")'):
+            self.assertIn(expected, html)
+        icon = ROOT / 'windows/poki-app/src-tauri/icons/icon.ico'
+        self.assertTrue(icon.exists(), 'Windows icon.ico is missing')
+        raw = icon.read_bytes()
+        self.assertGreater(len(raw), 1000)
+        self.assertEqual(raw[:4], b'\x00\x00\x01\x00', 'icon.ico must be a real ICO file')
+        import struct
+        count = struct.unpack('<H', raw[4:6])[0]
+        self.assertGreaterEqual(count, 1)
+        width, height, _, _, _, bpp, size, offset = struct.unpack('<BBBBHHII', raw[6:22])
+        self.assertIn(width or 256, (16, 24, 32, 48, 64, 128, 256))
+        self.assertIn(height or 256, (16, 24, 32, 48, 64, 128, 256))
+        self.assertGreater(bpp, 0)
+        self.assertLessEqual(offset + size, len(raw))
+        status = (ROOT / 'docs/development-status.md').read_text()
+        self.assertIn('Turn 22', status)
+        testing = (ROOT / 'docs/testing.md').read_text()
+        self.assertIn('Turn 22', testing)
+        tracker = (ROOT / 'docs/master-roadmap-extension-tracker.md').read_text()
+        for expected in ('Cloud inference routing and Instant audit (turn 22', 'NOT_RUN_PENDING_OWNER_APPROVAL',
+                         'Windows portable icon fix'):
+            self.assertIn(expected, tracker)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

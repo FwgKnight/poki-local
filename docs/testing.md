@@ -324,3 +324,29 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - Windows workflow: `.github/workflows/poki-windows-core.yml` runs real `windows-latest` tests,
   packages `Poki-Portable.zip` and uploads it. Its result is reported in the turn 21 report, not
   assumed from Linux.
+
+## Turn 22 GPT-6.2 Sol Instant research, routing audit, cloud diagnostics and icon
+
+- Research doc: `docs/cloud-gpt62-instant-research.md` records only official-source facts and
+  third-party notes: official open-source token-sharing route, model catalog rules, Responses
+  unsupported fields, no Instant model id/effort, usage limits and error codes.
+- Audit and controlled matrix: `docs/cloud-inference-routing-audit.md` contains file/line evidence
+  and ten tests all marked `NOT_RUN_PENDING_OWNER_APPROVAL`. No cloud request was made.
+- Swift tests added (not compiled on Linux) in `CloudRequestDiagnosticsTests.swift`:
+  `testReportSeparatesVerifiedServerFieldsFromInferredFieldsAndNeverClaimsUnmetered`,
+  `testMissingServerFieldsAreMarkedInferredAndFallbackModelIsNotVerified`,
+  `testSubscriptionErrorGuidanceCoversAllDocumentedCodesWithoutBillingSwitch`,
+  `testCloudDiagnosticsLogStoresOnlyMetadataAndIgnoresReplyText`. They check verified vs
+  inferred fields, no Instant/unlimited/unmetered claim, error guidance and metadata-only log.
+- Dedicated views added: `Debug/CloudInferenceDiagnosticsView.swift`, linked from
+  `Debug/AdvancedDiagnosticsView.swift`.
+- Rust tests: `cargo test --manifest-path windows/poki-core/Cargo.toml -q` includes
+  `cloud_diagnostics` tests for honest Windows status, verified vs inferred JSON and error
+  guidance. `cargo test --manifest-path windows/poki-cli/Cargo.toml -q` includes
+  `cloud_diagnostics_is_honest_about_no_windows_cloud_client`.
+- Structural check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn22_cloud_instant_research_audit_diagnostics_and_icon`. It also checks the real
+  Windows icon file exists and is a valid ICO header.
+- Windows icon: `windows/poki-app/src-tauri/icons/icon.ico` is generated from the existing
+  `native/ios-app/Poki/Chat/PokiFace.png` asset (256x256). The Windows workflow is dispatched
+  once for this turn; its actual result is in the turn 22 report.

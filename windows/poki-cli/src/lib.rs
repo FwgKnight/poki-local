@@ -11,7 +11,7 @@ use poki_core::traits::ModelStore;
 use poki_inference::{InferenceProvider, WindowsCpuProvider};
 use std::path::Path;
 
-pub const USAGE: &str = "poki-cli commands:\n  list-models [--store DIR]   list installed models with real size and verification state\n  diagnostics [--store DIR] [--settings FILE]   print metadata-only diagnostics\n  math EXPRESSION             answer a calculation with the offline math engine\n  knowledge add --title T --text X [--data DIR] [--kind KIND] [--profile ID] [--tag TAG]\n  knowledge list [--data DIR] [--profile ID]\n  knowledge use-profile PROFILE [--data DIR]\n  knowledge export --out FILE [--data DIR] [--build NAME]\n  knowledge import FILE [--data DIR] [--replace] [--allow-profile-mismatch]\n  mode set MODE [--data DIR]   set operating mode (for example local-only)\n  mode show [--data DIR]       show mode policy and cloud gate\n  help                        show this text";
+pub const USAGE: &str = "poki-cli commands:\n  list-models [--store DIR]   list installed models with real size and verification state\n  diagnostics [--store DIR] [--settings FILE]   print metadata-only diagnostics\n  cloud-diagnostics [--code CODE]   print metadata-only cloud inference diagnostics\n  math EXPRESSION             answer a calculation with the offline math engine\n  knowledge add --title T --text X [--data DIR] [--kind KIND] [--profile ID] [--tag TAG]\n  knowledge list [--data DIR] [--profile ID]\n  knowledge use-profile PROFILE [--data DIR]\n  knowledge export --out FILE [--data DIR] [--build NAME]\n  knowledge import FILE [--data DIR] [--replace] [--allow-profile-mismatch]\n  mode set MODE [--data DIR]   set operating mode (for example local-only)\n  mode show [--data DIR]       show mode policy and cloud gate\n  help                        show this text";
 
 fn option(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -56,6 +56,7 @@ pub fn run(args: &[String]) -> (i32, String) {
         "help" | "--help" | "-h" => (0, USAGE.to_string()),
         "list-models" => list_models(&args[1..]),
         "diagnostics" => diagnostics(&args[1..]),
+        "cloud-diagnostics" => cloud_diagnostics(&args[1..]),
         "math" => math(&args[1..]),
         "knowledge" => knowledge(&args[1..]),
         "mode" => mode_command(&args[1..]),
@@ -143,6 +144,17 @@ fn diagnostics(args: &[String]) -> (i32, String) {
     let mut lines = vec!["Poki Windows headless diagnostics (source build, not a Windows runtime test)".to_string()];
     lines.push(table(&rows));
     (0, lines.join("\n\n"))
+}
+
+fn cloud_diagnostics(args: &[String]) -> (i32, String) {
+    if let Some(code) = option(args, "--code") {
+        return (0, format!("{code}: {}", poki_core::cloud_diagnostics::subscription_error_guidance(&code)));
+    }
+    let report = poki_core::cloud_diagnostics::CloudDiagnosticsReport::windows_unavailable();
+    let mut lines = vec!["Poki Windows cloud inference diagnostics (metadata only, no network)".to_string()];
+    lines.extend(report.lines());
+    lines.push(format!("json={}", report.to_json_string()));
+    (0, lines.join("\n"))
 }
 
 fn knowledge(args: &[String]) -> (i32, String) {
@@ -420,6 +432,22 @@ mod tests {
         assert_eq!(code, 1, "{output}");
         assert!(output.contains("error: unknown mode unknown-mode"), "{output}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cloud_diagnostics_is_honest_about_no_windows_cloud_client() {
+        let (code, output) = run(&args(&["cloud-diagnostics"]));
+        assert_eq!(code, 0, "{output}");
+        assert!(output.contains("servedModelVerified=no"), "{output}");
+        assert!(output.contains("confirmedReasoningEffortVerified=no"), "{output}");
+        assert!(output.contains("metering=not verified"), "{output}");
+        assert!(output.contains("not implemented on Windows"), "{output}");
+        assert!(output.contains("\"inferredOrUnavailableFields\""), "{output}");
+        let lower = output.to_lowercase();
+        assert!(!lower.contains("unlimited") && !lower.contains("unmetered"), "{output}");
+        let (code, output) = run(&args(&["cloud-diagnostics", "--code", "subscription_sharing_unsupported_capability"]));
+        assert_eq!(code, 0, "{output}");
+        assert!(output.contains("400") && output.contains("error.param"), "{output}");
     }
 
     #[test]

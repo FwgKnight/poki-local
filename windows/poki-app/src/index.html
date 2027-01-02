@@ -82,6 +82,12 @@
         <button class="action" id="diagRefresh">Read diagnostics</button>
         <div id="diagOutput"></div>
       </div>
+      <div class="card">
+        <h2>Cloud inference diagnostics</h2>
+        <p class="note">Metadata only, no network. Windows has no cloud inference client yet, so this screen reports that plainly. It never labels a route Instant, unlimited or unmetered without server evidence.</p>
+        <button class="action secondary" id="cloudDiagRefresh">Read cloud diagnostics</button>
+        <pre id="cloudDiagOutput">Not loaded.</pre>
+      </div>
     </section>
 
     <section id="tab-settings">
@@ -252,6 +258,18 @@
           line.className = "output error";
           line.textContent = "Cannot read diagnostics: " + String(error);
           output.appendChild(line);
+        }
+      });
+
+      // Cloud inference diagnostics (turn 22)
+      document.getElementById("cloudDiagRefresh").addEventListener("click", async function () {
+        const output = document.getElementById("cloudDiagOutput");
+        output.textContent = "Loading…";
+        try {
+          const result = await call("cloud_diagnostics");
+          output.textContent = result;
+        } catch (error) {
+          output.textContent = "Cannot read cloud diagnostics: " + String(error);
         }
       });
 

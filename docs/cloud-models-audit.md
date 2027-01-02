@@ -3,6 +3,14 @@
 Audit only. No new cloud model was added. No paid API use was started. Line numbers below refer to
 the turn 11 source tree (`native/ios-app/Poki/Chat/...`).
 
+**Turn 22 update (2027-01-02):** newer official docs are recorded in
+`docs/cloud-gpt62-instant-research.md`. They describe the official open-source token-sharing route
+(`client_id=dynamic_agent_client`, PKCE S256, loopback `127.0.0.1`, scope
+`chatgpt.tokens.use.direct`), the plan Responses route (`low..max`, no `none`/`instant`), and why
+third-party app usage still uses the plan allowance or credits. `Instant` remains not a model id
+and not an effort value; unlimited Instant is limited to ChatGPT and Codex. The full turn 22
+routing audit and test matrix are in `docs/cloud-inference-routing-audit.md`.
+
 ## Answer in plain words
 
 **No: "GPT-6.2 Sol Instant" is not a reachable model ID through Poki's ChatGPT sign-in today.**
@@ -118,6 +126,9 @@ third-party app to select Instant, no cloud model was implemented and no Instant
 added. This is recorded as a provider limitation in `docs/known-issues.md` (KI-023). If OpenAI later
 publishes an Instant model id or mode field for API/Codex clients, Poki can add it as an explicit
 model choice; it must stay an explicit choice and never silently switch to a paid or limited model.
+
+Turn 22 research: `docs/cloud-gpt62-instant-research.md`. Turn 22 audit and matrix:
+`docs/cloud-inference-routing-audit.md`.
 
 ## Diagnostics added regardless (turn 11)
 

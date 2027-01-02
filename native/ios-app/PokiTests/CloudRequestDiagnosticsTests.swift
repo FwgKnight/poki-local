@@ -182,4 +182,94 @@ final class CloudRequestDiagnosticsTests: XCTestCase {
         XCTAssertEqual(PiLoop.reasoningSetting(for: model("gpt-6.2-sol", provider: "openai-codex", reasoning: true), thinkingLevel: .low), "low")
         XCTAssertEqual(PiLoop.reasoningSetting(for: model("gpt-6.2-sol", provider: "openai-codex", reasoning: true), thinkingLevel: .off), "off")
     }
+
+    // Turn 22: cloud routing and usage audit diagnostics. Source only; not compiled on Linux.
+    func testReportSeparatesVerifiedServerFieldsFromInferredFieldsAndNeverClaimsUnmetered() {
+        let response: [String: Any] = [
+            "model": "gpt-6.2-sol-2026-12-01",
+            "reasoning": ["effort": "low"],
+            "usage": ["input_tokens": 10, "output_tokens": 4, "total_tokens": 14],
+        ]
+        let report = CloudRequestDiagnostics.report(
+            provider: "ChatGPT (Codex sign-in)", requestedModel: "gpt-6.2-sol",
+            reasoningSetting: "low", response: response, authenticationMethod: "ChatGPT sign-in (Codex OAuth)",
+            latencyMs: 812, routingDecision: "Requested gpt-6.2-sol with reasoning low. No automatic model escalation by Poki."
+        )
+        XCTAssertTrue(report.servedModelVerified)
+        XCTAssertTrue(report.confirmedReasoningEffortVerified)
+        XCTAssertEqual(report.confirmedReasoningEffort, "low")
+        XCTAssertEqual(report.executionLocation, "cloud")
+        XCTAssertEqual(report.requestedReasoningEffort, "low")
+        XCTAssertEqual(report.authenticationMethod, "ChatGPT sign-in (Codex OAuth)")
+        XCTAssertEqual(report.latencyMs, 812)
+        XCTAssertTrue(report.verifiedFields.contains("servedModel"))
+        XCTAssertTrue(report.verifiedFields.contains("confirmedReasoningEffort"))
+        XCTAssertTrue(report.verifiedFields.contains("usage"))
+        XCTAssertTrue(report.inferredOrUnavailableFields.contains("meteringStatus"))
+        XCTAssertTrue(report.meteringStatus.contains("not verified"))
+        XCTAssertTrue(report.usageAllowanceImpact.contains("not reported"))
+        XCTAssertTrue(report.routingDecision.contains("No automatic model escalation"))
+        XCTAssertTrue(report.escalationHistory.isEmpty)
+        XCTAssertTrue(report.fallbackHistory.isEmpty)
+        let text = report.detailLines.joined(separator: "\n").lowercased()
+        XCTAssertFalse(text.contains("unlimited"))
+        XCTAssertFalse(text.contains("instant"))
+        XCTAssertFalse(text.contains("unmetered"))
+    }
+
+    func testMissingServerFieldsAreMarkedInferredAndFallbackModelIsNotVerified() {
+        let report = CloudRequestDiagnostics.report(
+            provider: "chatgpt", requestedModel: "gpt-6.2-sol", reasoningSetting: "low",
+            response: ["id": "resp_1"], latencyMs: nil
+        )
+        XCTAssertEqual(report.servedModel, "gpt-6.2-sol", "fallback display keeps the requested model")
+        XCTAssertFalse(report.servedModelVerified, "fallback must not be marked verified")
+        XCTAssertNil(report.confirmedReasoningEffort)
+        XCTAssertFalse(report.confirmedReasoningEffortVerified)
+        XCTAssertTrue(report.inferredOrUnavailableFields.contains("servedModel(fallbackToRequested)"))
+        XCTAssertTrue(report.inferredOrUnavailableFields.contains("confirmedReasoningEffort"))
+        XCTAssertTrue(report.inferredOrUnavailableFields.contains("meteringStatus"))
+        XCTAssertEqual(report.meteringStatus, "not verified; provider response does not report billing or allowance")
+    }
+
+    func testSubscriptionErrorGuidanceCoversAllDocumentedCodesWithoutBillingSwitch() {
+        let cases: [(String, String)] = [
+            ("subscription_sharing_usage_limit_exceeded", "429"),
+            ("subscription_sharing_usage_unavailable", "503"),
+            ("subscription_sharing_unsupported_capability", "400"),
+            ("subscription_sharing_route_not_supported", "403"),
+            ("subscription_sharing_user_not_eligible", "403"),
+        ]
+        for (code, status) in cases {
+            let guidance = CloudRequestDiagnostics.errorGuidance(code: code)
+            XCTAssertTrue(guidance.contains(status), code)
+            XCTAssertFalse(guidance.lowercased().contains("instant"), code)
+        }
+        XCTAssertTrue(CloudRequestDiagnostics.errorGuidance(code: "subscription_sharing_unsupported_capability").contains("error.param"))
+        XCTAssertTrue(CloudRequestDiagnostics.errorGuidance(code: "subscription_sharing_usage_limit_exceeded").contains("Usage"))
+        XCTAssertTrue(CloudRequestDiagnostics.errorGuidance(code: "subscription_sharing_usage_unavailable").contains("bounded"))
+    }
+
+    func testCloudDiagnosticsLogStoresOnlyMetadataAndIgnoresReplyText() {
+        let sse = """
+        data: {"type":"response.output_text.delta","delta":"private reply text must not appear"}
+
+        data: {"type":"response.completed","response":{"id":"resp_3","model":"gpt-6.2-sol","usage":{"total_tokens":9}}}
+
+        data: [DONE]
+
+        """
+        let report = CloudRequestDiagnostics.report(
+            provider: "ChatGPT (Codex sign-in)", requestedModel: "gpt-6.1-terra",
+            reasoningSetting: "none", streamData: Data(sse.utf8)
+        )!
+        CloudDiagnosticsLog.shared.clear()
+        CloudDiagnosticsLog.shared.append(report)
+        let lines = CloudDiagnosticsLog.shared.reportLines()
+        XCTAssertEqual(CloudDiagnosticsLog.shared.reports().count, 1)
+        XCTAssertTrue(lines.joined(separator: "\n").contains("servedModelVerified=yes"))
+        XCTAssertFalse(lines.joined(separator: "\n").contains("private reply text"))
+        XCTAssertFalse(lines.joined(separator: "\n").lowercased().contains("unlimited"))
+        CloudDiagnosticsLog.shared.clear()
+    }
 }

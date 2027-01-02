@@ -26,6 +26,15 @@ struct AdvancedDiagnosticsView: View {
 
     var body: some View {
         List {
+            Section("Cloud inference") {
+                NavigationLink {
+                    CloudInferenceDiagnosticsView()
+                } label: {
+                    Label("Cloud inference diagnostics", systemImage: "cloud")
+                }
+                Text("Shows auth method, requested and serving model, reasoning, metering status (verified only from server data), latency, routing and fallbacks. Never labels low as Instant.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Local AI request") {
                 DisclosureGroup("Structured request record") {
                     ForEach(LocalRequestDiagnosticsStore.shared.requestLines(), id: \.self) { line in

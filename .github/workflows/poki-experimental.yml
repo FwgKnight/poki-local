@@ -1,0 +1,11 @@
+name: Poki experimental unsigned IPA
+# Manual-only registration stub; no jobs run on push. Dispatch on local-debug to build.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experimental:
+    runs-on: xcode-27
+    steps:
+      - run: echo "Dispatch this workflow on local-debug to build the experimental IPA."

@@ -63,12 +63,13 @@ $readme = @(
     "Poki for Windows portable build $Version (commit $Commit)",
     "Built at $builtAt UTC.",
     "No model weights are included. Import or download a compatible model inside Poki.",
+    "Requirements: WebView2 runtime (Windows 11 has it; the installer bootstraps it on Windows 10), MSVC 2015-2022 x64 runtime, local OCR data files, bundled SQLite. No Python, Node, Rust, server, Docker, Ollama or separate llama.cpp is needed.",
     "No cloud inference is used unless the user selects it.",
     "Known limits: Poki.exe is built from source skeleton; check test results before use."
 ) -join "`r`n"
 Set-Content -Path (Join-Path $staging "README.txt") -Value $readme -Encoding UTF8
 
-$zip = Join-Path $root "dist/windows/Poki-portable-$Version-$Commit-win-x64.zip"
+$zip = Join-Path $root "dist/windows/Poki-Portable.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -ErrorAction Stop
 $hash = (Get-FileHash -Algorithm SHA256 -Path $zip -ErrorAction Stop).Hash.ToLower()

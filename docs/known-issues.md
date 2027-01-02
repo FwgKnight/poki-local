@@ -147,6 +147,34 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   `package-portable.ps1` (version + commit stamp) are checked by source structure only and were
   never run on Windows. `Poki.exe` is still NOT_BUILT.
 
+## KI-019 Local automation prompt fix is not compiled or measured on the iPhone yet
+
+- Status: IMPLEMENTED_UNVERIFIED.
+- The compact prompt builder is wired into `LocalMLXChatTransport.send`. It was not compiled, so
+  real token counts for the new prompt and recovery path are not measured. The tokenizer hook in
+  `BacktapeModel.countTemplatedTokens` counts the instructions and prompt through the real chat
+  template but passes no native tool schemas, so tool overhead is not counted separately on device.
+- `LocalPromptBuilder` replaces the old large instruction constant entirely; the old
+  `LocalMLXChatTransport.prompt` helper stays in the file for compatibility but is no longer used
+  by `send`.
+- The working plain chat path and its 4K profile are unchanged.
+
+## KI-020 Automatic context capacity needs on-device benchmark evidence
+
+- Status: IMPLEMENTED_UNVERIFIED.
+- Automatic is the default; manual 4K/8K/16K/32K/custom are advanced options. Capacity growth and
+  learned records are pure logic tested with fake numbers. Real memory, prefill time, speed, heat
+  and stability per capacity must be measured on the iPhone before any capacity is called safe.
+
+## KI-021 Windows self-contained app rule is design-only until built on Windows
+
+- Status: EXTERNAL_VALIDATION_PENDING.
+- Hardware detection is a pure recommendation engine with an explicit unavailable probe; no real
+  Windows hardware is read. Helper supervision is pure rules; no process starts. `Poki-Portable.zip`
+  and `Poki-Setup.exe` packaging scripts have never run; `Poki.exe` is NOT_BUILT; WebView2, MSVC
+  runtime, OCR and SQLite bundling are noted but not implemented. The clean-machine checklist in
+  `docs/windows-development.md` is a required gate.
+
 ## KI-010 Swift has never been compiled in this environment
 
 - Status: `BLOCKED_EXTERNAL` (compile proof pending the approved workflow).
@@ -154,9 +182,7 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
   manager, benchmark lab, settings, memory store, permission center) were checked by structure
   and brace balance only. No Swift compiler or Xcode ran here.
 - The compile proof needs new suite entries in `poki-local-approved.yml` and one dispatch of
-  that workflow after the active approved run ends. Both were skipped again in turn 8 because
-  run `53237023881` is still in progress on step 9. No Swift file in this project has ever been
-  compiled; the compile remains unproven.
+  that workflow after the active approved run ends. In turn 8 two runs were dispatched (`53305822180` cancelled while queued with no runner; `53307500849` still queued with no xcode-27 runner). No new run was dispatched in turn 9. No Swift file has ever been compiled; the compile remains unproven.
 - Expect real compiler errors on the first dispatch. Fix them from the real compiler messages,
   push, and dispatch once per attempt. Do not count any of this Swift as running until then.
 

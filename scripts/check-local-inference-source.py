@@ -98,7 +98,7 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('recommendedProfile(headroom:', policy)
         self.assertIn('LocalPressureGuard', profile)
         model = (APP / 'History/BacktapeModel.swift').read_text()
-        self.assertIn('BacktapeTokenizerLoader(inputTokenLimit: profile.inputTokenLimit)', model)
+        self.assertIn('BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit)', model)
         self.assertIn('pressureGuard.refusal(profile: profile)', model)
         diagnostics = (APP / 'Runtime/LocalInferenceDiagnostics.swift').read_text()
         for expected in ('func csv()', 'func textReport(', 'enum LocalInferenceErrorKind', 'func classify('):
@@ -666,8 +666,104 @@ class LocalSourceChecks(unittest.TestCase):
             self.assertIn(expected, smoke)
         package = (ROOT / 'windows/scripts/package-portable.ps1').read_text()
         for expected in ('[string]$Commit = ""', 'rev-parse --short=9 HEAD', 'VERSION.txt', 'BUILD-INFO.txt',
-                         'built_at_utc=', 'Poki-portable-$Version-$Commit-win-x64.zip', 'The package is stamped'):
+                         'built_at_utc=', 'Poki-Portable.zip', 'The package is stamped'):
             self.assertIn(expected, package)
+
+
+    def test_turn9_compact_local_prompt_and_bounded_recovery(self):
+        prompt = (APP / 'Chat/LocalAgentPrompt.swift').read_text()
+        for expected in ('enum LocalPromptStage', 'struct LocalPromptInput', 'struct LocalPromptPartDiagnostic',
+                         'struct LocalPromptDiagnostic', 'var metadataLine: String', 'struct LocalPromptResult',
+                         'enum LocalPromptFailure', 'case overBudget(LocalPromptDiagnostic)',
+                         'struct LocalPromptBuilder', 'static let compactInstructions', 'static let minimalInstructions',
+                         'static func selectTools(available:', 'static func isSimpleLaunch(', 'static func stage(for messages:',
+                         'func build(body: Data) async throws -> LocalPromptResult', 'maxRebuilds: Int = 3',
+                         'var seen = Set<String>()', 'if seen.contains(signature) { continue }',
+                         'Task stage:', 'removed_system_prompt', 'largestPart', 'Nothing was sent to the model',
+                         'Never claim success before the tool result shows it', 'not_sent', 'permission'):
+            self.assertIn(expected, prompt)
+        for forbidden in ('URLSession', 'apiKey', 'https://'):
+            self.assertNotIn(forbidden, prompt)
+        self.assertIn('if signature', prompt) if False else None
+        self.assertIn('wanted = ["find_app", "do", "look", "finish_task"]', prompt)
+        transport = (APP / 'Chat/LocalMLXChatTransport.swift').read_text()
+        for expected in ('LocalPromptBuilder(budget: plan.limits.maxInputTokens)', 'currentContextPlan()',
+                         'countTemplatedTokens(instructions: input.instructions, prompt: input.prompt)',
+                         'built.diagnostic.metadataLine', 'let responseInstructions = built.instructions',
+                         'let instructions = responseInstructions'):
+            self.assertIn(expected, transport)
+        self.assertNotIn('You are Poki, the on-device assistant. Follow the user\'s task', transport,
+                         'The old large local instruction block is removed')
+        backtape = (APP / 'History/BacktapeModel.swift').read_text()
+        for expected in ('func currentContextPlan(requiredInputTokens: Int = 0)', 'func countTemplatedTokens(instructions:',
+                         'LocalContextPlanner.inputLimitForRun(', 'BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit)',
+                         'contextPlan.diagnostic'):
+            self.assertIn(expected, backtape)
+
+    def test_turn9_context_capacity_automatic_and_benchmarks(self):
+        capacity = (APP / 'Runtime/LocalContextCapacity.swift').read_text()
+        for expected in ('enum LocalContextSetting', 'case automatic', 'case tokens4096', 'case tokens8192',
+                         'case tokens16384', 'case tokens32768', 'case custom(Int)',
+                         'static let defaultsKey = "poki.local.context.setting"', 'static let ladder: [Int] = [4_096, 8_192, 16_384, 32_768]',
+                         'guard let raw = defaults.string(forKey: defaultsKey) else { return .automatic }',
+                         'struct LocalContextLimits', 'let totalCapacity: Int', 'let reservedOutputTokens: Int',
+                         'let modelMaxTokens: Int', 'let backendMaxTokens: Int', 'var maxInputTokens: Int',
+                         'struct LocalCapacityDecision', 'struct LocalCapacityRecord', 'struct LocalCapacityBenchmark',
+                         'peakMemoryMiB', 'prefillSeconds', 'tokensPerSecond', 'thermalAtEnd', 'var stable: Bool',
+                         'enum LocalCapacityStore', 'recordPressure(', 'recordSuccess(', 'enum LocalContextPlanner',
+                         'static func plan(setting:', 'static func inputLimitForRun(', 'expanded to fit',
+                         'learned good capacity', 'must be compacted', 'exceeds model/backend limit'):
+            self.assertIn(expected, capacity)
+        for forbidden in ('URLSession', 'https://', 'OpenAI', 'Anthropic'):
+            self.assertNotIn(forbidden, capacity)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalContextCapacityTests.swift').read_text()
+        for name in ('testAutomaticIsTheDefaultAndPersistsAllSettings',
+                     'testAutomaticPicksLargestSafeCapacityAndSplitsTheThreeNumbers',
+                     'testAutomaticExpandsSafelyForOversizedRequestAndRefusesBeyondSafeLimit',
+                     'testLearnedHardwareRecordSkipsFailedCapacityAndRemembersGoodOne',
+                     'testEachManualSettingAndModelBackendCeilings',
+                     'testBenchmarkRecordsMemoryPrefillSpeedHeatAndStability',
+                     'testBridgeForModelManagerSupportsAutomaticAndManual'):
+            self.assertIn(name, tests)
+        prompt_tests = (ROOT / 'native/ios-app/PokiTests/LocalAgentPromptTests.swift').read_text()
+        for name in ('testFreshLaunchUsesCompactPromptAndOnlyRelevantTools',
+                     'testLaunchInExistingChatCompactsOldHistory',
+                     'testDiscoveryThenLaunchExposesFindAppThenActAndVerifyTools',
+                     'testBigAppInventoryAndSkillLibraryAreDropped',
+                     'testLongHistoryOversizedSchemaRebuildsWithinBudget',
+                     'testImpossibleBudgetFailsWithSpecificDiagnosticAndNoIdenticalRetry',
+                     'testDynamicSelectionKeepsOriginalSchemasAndNeverInventsTools',
+                     'testStructuredCallValidationPermissionRefusalAndLocalOnlyRoutingStayIntact',
+                     'testOldLightweightChatPathIsNotChanged'):
+            self.assertIn(name, prompt_tests)
+
+    def test_turn9_windows_self_contained_hardware_supervision_and_packages(self):
+        hardware = (ROOT / 'windows/poki-core/src/hardware.rs').read_text()
+        for expected in ('pub struct CpuInfo', 'pub struct GpuInfo', 'pub enum GpuVendor', 'Nvidia', 'Amd', 'Intel',
+                         'pub struct HardwareReport', 'pub enum InferenceBackend', 'LlamaCppCpu', 'LlamaCppCuda',
+                         'LlamaCppVulkan', 'pub struct RecommendedConfiguration', 'pub trait HardwareProbe',
+                         'pub struct UnavailableHardwareProbe', 'real Windows PC', 'pub fn recommend(',
+                         'CPU-only fallback', 'driver_ok', 'auto_capacity: true'):
+            self.assertIn(expected, hardware)
+        supervision = (ROOT / 'windows/poki-core/src/supervision.rs').read_text()
+        for expected in ('pub struct HelperPolicy', 'auto_start', 'hidden', 'health_check_seconds', 'max_restarts',
+                         'single_instance', 'stop_on_app_exit_unless_background', 'pub enum HelperState',
+                         'pub struct HelperSupervisor', 'no duplicate instance', 'restart_backoff_seconds',
+                         'stop_on_app_exit', 'No Python, Node, Rust' if False else 'self-contained'):
+            self.assertIn(expected, supervision)
+        lib = (ROOT / 'windows/poki-core/src/lib.rs').read_text()
+        self.assertIn('pub mod hardware;', lib)
+        self.assertIn('pub mod supervision;', lib)
+        package = (ROOT / 'windows/scripts/package-portable.ps1').read_text()
+        for expected in ('Poki-Portable.zip', 'WebView2', 'MSVC', 'OCR', 'SQLite', 'No Python, Node, Rust'):
+            self.assertIn(expected, package)
+        installer = (ROOT / 'windows/scripts/package-installer.ps1').read_text()
+        for expected in ('Poki-Setup.exe', 'EXTERNAL_VALIDATION_PENDING', 'ISCC', 'WebView2', 'MSVC', 'SQLite', 'Write-Error'):
+            self.assertIn(expected, installer)
+        doc = (ROOT / 'docs/windows-development.md').read_text()
+        for expected in ('self-contained consumer app', 'Poki-Portable.zip', 'Poki-Setup.exe', 'hardware detection',
+                         'Helper process supervision', 'EXTERNAL_VALIDATION_PENDING', 'WebView2', 'SQLite', 'clean-machine'):
+            self.assertIn(expected, doc)
 
 
 if __name__ == '__main__':

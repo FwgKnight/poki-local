@@ -1,14 +1,15 @@
 # Development status
 
-Updated: 2027-01-02 (turn 8). Branch `local-debug`. Turn 1 batch is at
+Updated: 2027-01-02 (turn 9). Branch `local-debug`. Turn 1 batch is at
 `011ee96a0bc6c5679d87a968e64c4888348a6041`, turn 2 at
 `428fbfa3bc17f61ced33a53b855934ebd6bea41e`, turn 3 at
 `c78cbbc491e20ab97889c2803e69ada07e03be46`, turn 4 at
 `b10425f292c19d8cb254af5f94854041d163a754`, turn 5 at
 `4901bf140b7e1064bcc4f305db75236a854afa31`, turn 6 at
 `486dd5022e8e0e8c1f43e4ee51c144fa893e6f4b`, turn 7 at
-`65dee531c470f5f587d3ea6fdbaa079f14fb3707`, and turn 8 is the next commit (id in the turn 8
-handoff message; pushed by the helper route).
+`65dee531c470f5f587d3ea6fdbaa079f14fb3707`, turn 8 at
+`534a84c00ea96c3e5e911fee287f54e6bc52c638` (workflow filter commit
+`ee337330110ac92df782db87d02fcf6cc7bb38e7`), and turn 9 is the next commit.
 
 Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNED`,
 `BLOCKED_EXTERNAL`, `EXTERNAL_VALIDATION_PENDING`, `NOT_STARTED`.
@@ -79,3 +80,18 @@ Status words: `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `PARTIAL`, `BROKEN`, `PLANNE
 - So Swift compile checks, Windows builds/tests and all device tests are impossible locally. Rust tests run on Linux.
 - Structural Python check and pure Node tests can run.
 - Do not call a Linux or structural pass a Windows or iPhone pass.
+
+
+## Turn 9: on-device P0 fix and Windows self-contained rule (source only, NOT compiled)
+
+Owner on-device facts (iPhone 16 Pro Max, iOS 27.2.1): Qwen 3.5 2B plain chat and structured tool-call validation pass (1.79 s validation, 0.425 s warm first token, 40-43 tok/s). The five `/act` automation attempts failed with `Poki.LocalInputLimit` before generation: 18.5 KB prompt, 5,450-5,462 templated input tokens, 4,096 limit. The working plain chat path is not changed.
+
+| Item | Status | Evidence and gaps |
+| --- | --- | --- |
+| Compact local agent prompt + dynamic tool exposure + progressive history + bounded recovery (max 3 rebuilds, never identical oversize, specific diagnostic naming the largest part) | IMPLEMENTED_UNVERIFIED | `Chat/LocalAgentPrompt.swift`, wired in `Chat/LocalMLXChatTransport.swift` replacing the old large instruction block and byte-limit prompt path; 9 tests with fake counter; Swift not compiled, on-device token table not yet measured |
+| Configurable and automatic context capacity (4,096 / 8,192 / 16,384 / 32,768 / custom / Automatic default; separate max input, total capacity, reserved output; growth, learned good capacity, pressure step-down; model/backend ceilings; benchmark records) | IMPLEMENTED_UNVERIFIED | `Runtime/LocalContextCapacity.swift`, wired into `BacktapeModel` preflight and tokenizer loader limit; 7 tests; needs iPhone benchmark run to record real memory, prefill, speed, heat |
+| Tokenizer count in recovery | IMPLEMENTED_UNVERIFIED | `BacktapeModel.countTemplatedTokens` uses the real tokenizer chat template on device; falls back to a byte/4 estimate only when MLX/tokenizer is unavailable; native tool schema overhead is not counted separately in this fallback path |
+| Windows hardware detection engine and CPU-only fallback | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/hardware.rs`; pure recommendation tested on Linux; real probe not built (`UnavailableHardwareProbe`) |
+| Windows helper supervision rules | IMPLEMENTED_UNVERIFIED | `windows/poki-core/src/supervision.rs`; pure rules tested on Linux; no process started |
+| Windows outputs `Poki-Portable.zip`, `Poki-Setup.exe`, dependency notes, clean-machine checklist | IMPLEMENTED_UNVERIFIED / EXTERNAL_VALIDATION_PENDING | `package-portable.ps1`, new `package-installer.ps1`; `docs/windows-development.md` checklist; never run on Windows |
+| Swift compile proof | NOT PROVEN | Run `53307500849` still queued with no xcode-27 runner; no new workflow run dispatched; no compiler errors observed |

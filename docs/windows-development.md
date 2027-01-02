@@ -124,3 +124,42 @@ call succeeds; portable package runs on a clean compatible PC.
 
 Everything runtime-related: compilation, WebView2 launch, llama.cpp CPU/GPU inference,
 automation, packaging smoke test. Nothing in this Linux environment is a Windows test.
+
+
+## Turn 9: Windows self-contained consumer-app rule (owner requirement)
+
+The Windows edition must be a self-contained consumer app and a finished app. One double-click on `Poki.exe` starts everything. The user never starts Python, Node, Rust, scripts, servers, Docker, Ollama or llama.cpp by hand. Status: design aligned, implementation NOT complete; every item below needs a real Windows PC.
+
+### What is aligned today
+- Tauri shell (`windows/poki-app`), Rust core (`poki-core`, `poki-inference`, `poki-cli`), inference linked in-process through llama.cpp behind the `llama-cpp` feature; no local server and no port is opened.
+- Model store, settings, import, verify, load and unload live inside Poki (`poki-core::store`, `settings_file`, `catalog`, `poki-cli`). No accounts or keys are needed for local use; offline use after install is the design goal.
+
+### Where it is not yet true (named honestly)
+- `Poki.exe` is NOT_BUILT: `poki-app` has never been compiled and has no Windows installer or bundled runtime yet.
+- llama.cpp is not linked or downloaded by the build scripts; `WinCpuProvider` reports NotSupported until a real build links it.
+- Hardware detection is only a pure recommendation engine (`poki-core::hardware`): CPU features, RAM, NVIDIA/AMD/Intel GPUs, VRAM and driver check are not probed on Windows yet (`UnavailableHardwareProbe` returns an explicit error).
+- No helper process exists yet; supervision rules are pure (`poki-core::supervision`) and no process is started or hidden.
+- OCR and SQLite data files are not bundled in the scripts yet; the Tauri WebView2 runtime and MSVC 2015-2022 x64 runtime are only noted as requirements.
+- The Tauri shell has no model download/import UI wired to the core yet (screens call commands that are placeholders for inference).
+- `smoke.ps1`, `package-portable.ps1` and `package-installer.ps1` have never run on Windows.
+
+### Automatic hardware detection
+`poki-core::hardware` defines `HardwareReport` (CPU features AVX/AVX2/AVX-512/FMA, physical/logical cores, RAM, GPU vendor/name/VRAM/driver) and `recommend()`: NVIDIA with 4 GiB+ VRAM and a supported driver -> llama.cpp CUDA; AMD or Intel with 4 GiB+ and a supported driver -> llama.cpp Vulkan; otherwise CPU-only fallback (capacity 8K with 16 GiB RAM, else 4K). Automatic capacity is always on. Normal use needs no environment variables; the real probe needs a Windows PC.
+
+### Helper process supervision rules
+Any future worker (OCR helper, SQLite helper, inference worker) must follow `HelperSupervisor`: auto start, hidden window, health check every 5 s, safe restart with exponential backoff up to 30 s, at most 3 restarts and no duplicate instance, release resources on stop, and stop on app exit unless the owner enables background mode.
+
+### Outputs and runtime dependencies
+- Portable ZIP name: `Poki-Portable.zip` (version and commit stamped inside `VERSION.txt`, `BUILD-INFO.txt` and README).
+- Installer name: `Poki-Setup.exe` (Inno Setup; fails loudly when ISCC is missing).
+- Requirements noted in the scripts and here: WebView2 runtime (present on Windows 11; bootstrapped on Windows 10), MSVC 2015-2022 x64 runtime, local OCR data files, SQLite. No Python, Node, Rust, server, Docker, Ollama or separate llama.cpp is required for the user.
+
+### Clean-machine acceptance checklist (required gate, EXTERNAL_VALIDATION_PENDING)
+Status: EXTERNAL_VALIDATION_PENDING. This clean-machine acceptance gate has not been run. A real Windows x64 PC is required.
+- [ ] Copy `Poki-Portable.zip` to a clean Windows PC with no Python, Node, Rust, Docker, Ollama, Visual Studio or llama.cpp installed; extract and double-click `Poki.exe`; the chat screen opens with no console window and no missing DLL error.
+- [ ] `Poki-Setup.exe` installs on a clean PC, creates a Start menu entry, launches `Poki.exe`, and the app opens offline without accounts or keys.
+- [ ] Hardware detection reports the real CPU features, RAM, GPU, VRAM and driver; the recommended backend matches the machine; CPU-only fallback works when no usable GPU is present.
+- [ ] Import or download a model inside Poki, verify it, load it, unload it, and run a local chat with the network disconnected.
+- [ ] Run `windows/scripts/smoke.ps1`: diagnostics keys and model list pass.
+- [ ] Any helper process starts hidden, is health checked, restarts at most 3 times, never duplicates, releases memory on stop, and stops on exit unless background mode is on.
+- [ ] No WebView2 or MSVC runtime error appears; OCR and SQLite features work offline.

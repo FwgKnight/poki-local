@@ -12,9 +12,9 @@ A Linux pass is not a Windows test. A simulator pass is not an iPhone test.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 30 tests, OK (exit 0) on 2027-01-02 (turn 8) |
+| Structural inference source check | `python3 scripts/check-local-inference-source.py` | 33 tests, OK (exit 0) on 2027-01-02 (turn 9) |
 | JSON contracts and Windows config parse check | Python `json.load` of `shared/contracts/*.json` and `windows/poki-app/**/*.json` | 10 contract files valid, exit 0 on 2027-01-02 (turn 5) |
-| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 28 passed, 0 failed (Linux only, turn 8) |
+| Rust `poki-core` unit tests | `cargo test --manifest-path windows/poki-core/Cargo.toml` | 37 passed, 0 failed (Linux only, turn 9) |
 | Rust `poki-inference` unit tests | `cargo test --manifest-path windows/poki-inference/Cargo.toml` | 5 passed, 0 failed (Linux only, turn 6) |
 | Rust `poki-inference` with `llama-cpp` feature flag | `cargo test --manifest-path windows/poki-inference/Cargo.toml --features llama-cpp` | 5 passed, 0 failed (Linux only, turn 5) |
 | Rust `poki-cli` headless tests | `cargo test --manifest-path windows/poki-cli/Cargo.toml` | 3 passed, 0 failed (Linux only, turn 8) |
@@ -134,3 +134,22 @@ Missing or corrupt model files, stale completion marker, invalid config, unknown
 arguments, malformed JSON, interrupted generation, cancellation, memory pressure,
 owner denial, unavailable acceleration. Pure fixtures exist for model audit, schema validation,
 routing, and now config parsing and pressure guard.
+
+
+Added in turn 9 (pure, not compiled — run `53307500849` is still queued with no runner):
+- `LocalAgentPromptTests` (9 tests): fresh launch compact prompt and minimal tool set; launch in an
+  existing chat compacts old history; discovery then launch stages; big app inventory and skill
+  library dropped; long history with oversized schema rebuilds within budget; impossible budget
+  fails with a specific diagnostic naming the largest part and no identical retry; dynamic
+  selection keeps original schemas and never invents tools; structured call validation, permission
+  refusal and local-only routing stay intact; old lightweight chat path unchanged.
+- `LocalContextCapacityTests` (7 tests): Automatic is the default and all settings round-trip;
+  automatic picks the largest safe capacity and splits total capacity, max input and reserved
+  output; safe expansion for oversized requests and refusal to grow past the safe limit; learned
+  hardware record skips failed capacities and remembers good ones; every manual setting plus
+  model/backend ceilings; benchmark records memory, prefill, speed, heat and stability; manager
+  bridge supports automatic and manual.
+- Rust `hardware` (5 tests) and `supervision` (4 tests) on Linux only: CUDA/Vulkan/CPU fallback
+  recommendation, driver/VRAM/RAM rules, explicit unavailable probe, auto/hidden/single-instance
+  helper, restart backoff and limit, background-mode exit rule.
+- PowerShell `package-installer.ps1` is checked by source structure only; never run on Windows.

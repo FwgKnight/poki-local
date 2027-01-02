@@ -421,6 +421,39 @@ final class BacktapeModel {
     }
 
 
+    /// Current context capacity decision for this model and device. Automatic is the default.
+    func currentContextPlan(requiredInputTokens: Int = 0) -> LocalCapacityDecision {
+        LocalContextPlanner.plan(
+            setting: LocalContextSetting.load(from: defaults),
+            modelMaxTokens: LocalContextPlanner.defaultModelMaxTokens,
+            backendMaxTokens: LocalContextPlanner.defaultBackendMaxTokens,
+            headroomBytes: Self.headroom,
+            weightBytes: choice.bytes,
+            alreadyLoaded: loaded?.revision == choice.revision,
+            requiredInputTokens: requiredInputTokens,
+            hardwareKey: "ios-\(choice.id)-mlx",
+            defaults: defaults)
+    }
+
+    /// Real tokenizer count for the local agent prompt when MLX is linked. Uses the real chat
+    /// template; falls back to a byte/4 estimate only when the tokenizer cannot be loaded.
+    func countTemplatedTokens(instructions: String, prompt: String) async -> Int {
+        #if canImport(MLXLLM)
+        do {
+            let tokenizer = try await Tokenizers.AutoTokenizer.from(modelFolder: directory)
+            let tokens = try tokenizer.applyChatTemplate(
+                messages: [["role": "system", "content": instructions], ["role": "user", "content": prompt]],
+                tools: nil,
+                additionalContext: ["enable_thinking": false])
+            return tokens.count
+        } catch {
+            return max(1, (instructions.utf8.count + prompt.utf8.count) / 4)
+        }
+        #else
+        return max(1, (instructions.utf8.count + prompt.utf8.count) / 4)
+        #endif
+    }
+
     /// Frees the weights. They load again with the next note.
     func release() {
         activeRun?.cancel()
@@ -500,8 +533,10 @@ final class BacktapeModel {
             return nil
         }
         currentProfile = profile
+        let contextPlan = LocalContextPlanner.inputLimitForRun(profile: profile, defaults: defaults, modelID: choice.id, headroomBytes: Self.headroom, weightBytes: choice.bytes, alreadyLoaded: loaded?.revision == revision)
+        let inputTokenLimit = contextPlan.limits.maxInputTokens
         AppLog.shared.inferenceUpdate(runID, contextProfile: profile.rawValue)
-        AppLog.shared.localEvent("MLX: preflight passed; profile=\(profile.rawValue) limit=\(profile.inputTokenLimit) tokens; \(Self.resources)")
+        AppLog.shared.localEvent("MLX: preflight passed; profile=\(profile.rawValue); \(contextPlan.diagnostic); \(Self.resources)")
         // Release between runs: the next run only starts after this one drains.
         #if canImport(MLX)
         let oldCacheLimit = MLX.Memory.cacheLimit
@@ -556,7 +591,7 @@ final class BacktapeModel {
                 loaded = nil
                 AppLog.shared.inferenceUpdate(runID, stage: .loading)
                 AppLog.shared.localEvent("MLX: loading weights; \(Self.resources)")
-                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader(inputTokenLimit: profile.inputTokenLimit))
+                model = try await LLMModelFactory.shared.loadContainer(from: folder, using: BacktapeTokenizerLoader(inputTokenLimit: inputTokenLimit))
                 // Switched or removed while it loaded: these weights are not the picked model's.
                 try Task.checkCancellation()
                 guard epoch == asked, choice.revision == revision, ready else {

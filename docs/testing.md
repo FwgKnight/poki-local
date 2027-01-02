@@ -203,3 +203,19 @@ Added in turn 9 (pure, not compiled — run `53307500849` is still queued with n
 - Rust/Python suites are unchanged by turn 12; still run `cargo test --manifest-path
   windows/poki-core/Cargo.toml`, `cargo test --manifest-path windows/poki-cli/Cargo.toml` and the
   source check above.
+
+
+## Turn 13 local UI and Windows math tests
+
+- Swift unit test class `LocalAIWiringTests` in `native/ios-app/PokiTests/LocalAIWiringTests.swift`
+  covers default-off UI flags, flag list rows, settings status/device-only line, approval
+  confirmation fields, separate engine/model math blocks and diagnostics line builders.
+  Foundation only, no UIKit; not compiled on Linux.
+- Rust: `cargo test --manifest-path windows/poki-core/Cargo.toml` (39) and
+  `cargo test --manifest-path windows/poki-cli/Cargo.toml` (4, including
+  `math_command_prints_1302_with_check_in_ios_words`).
+- Manual Linux check: `cargo run --manifest-path windows/poki-cli/Cargo.toml -- math "14 x 93?"`
+  prints `1302`, working, `Checked: yes` and the Source line. This is Linux CLI evidence only, not
+  Windows and not Tauri UI evidence.
+- Structural check: `python3 scripts/check-local-inference-source.py` includes
+  `test_turn13_ui_windows_math_and_llama_plan`.

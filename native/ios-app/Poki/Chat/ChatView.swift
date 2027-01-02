@@ -61,6 +61,7 @@ struct ChatView: View {
     @State private var composerSettingsPresented = false
     /// Plus's sheet is up: apps, photos, files and connectors.
     @State private var adding = false
+    @State private var confirmToolSheet = false
     @State private var scrollReplyQuestion: UUID?
     @State private var standaloneDraft = ""
     private var draft: Binding<String> { sharedDraft ?? $standaloneDraft }
@@ -318,10 +319,23 @@ struct ChatView: View {
                             answer: { approved in chat.answerContext(approved) })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if let approval = model.approvals.first {
-            ApprovalAskCard(title: approval.question, expires: approval.expires,
-                            answer: { approved in model.resolve(approval, approved: approved) },
-                            stopAsking: approval.offersStopAsking ? { model.stopAsking(approval) } : nil)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            VStack(spacing: 8) {
+                ApprovalAskCard(title: approval.question, expires: approval.expires,
+                                answer: { approved in model.resolve(approval, approved: approved) },
+                                stopAsking: approval.offersStopAsking ? { model.stopAsking(approval) } : nil)
+                if LocalUIFlags.confirmSheetEnabled() {
+                    Button("Review action and arguments") { confirmToolSheet = true }
+                        .font(.allo(.footnote, .semibold))
+                        .accessibilityIdentifier("chat.confirm.review")
+                }
+            }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .sheet(isPresented: $confirmToolSheet) {
+                LocalApprovalConfirmationSheet(
+                    details: LocalApprovalConfirmation.from(id: approval.id, app: approval.app, summary: approval.question, reason: approval.reason, expires: approval.expires),
+                    approve: { model.resolve(approval, approved: true) },
+                    refuse: { model.resolve(approval, approved: false) })
+            }
         } else if model.passcodeHint {
             Label(Self.local(AppModel.handoffWording(.automationPasscode)), systemImage: "lock")
                 .font(.allo(.callout)).padding(12)

@@ -26,6 +26,32 @@ struct AdvancedDiagnosticsView: View {
 
     var body: some View {
         List {
+            Section("Local AI request") {
+                DisclosureGroup("Prompt token table") {
+                    ForEach(LocalRequestDiagnosticsStore.shared.promptTokenRows(), id: \.self) { line in
+                        Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
+                DisclosureGroup("Context capacity and why") {
+                    ForEach(LocalRequestDiagnosticsStore.shared.capacityLines(), id: \.self) { line in
+                        Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
+                DisclosureGroup("Timing timeline (ms per stage)") {
+                    ForEach(LocalRequestDiagnosticsStore.shared.timelineLines(), id: \.self) { line in
+                        Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
+                DisclosureGroup("Math route for the last request") {
+                    ForEach(LocalRequestDiagnosticsStore.shared.mathLines(), id: \.self) { line in
+                        Text(verbatim: line).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                    if let math = LocalRequestDiagnosticsStore.shared.math {
+                        LocalMathBlockView(title: "Engine answer", text: math.engineAnswer ?? "(none)")
+                        LocalMathBlockView(title: "Model text", text: math.modelText ?? "(none)")
+                    }
+                }
+            }
             Section("Diagnostics sections") {
                 ForEach(LocalDiagnosticsSections.build(sectionInput)) { section in
                     DisclosureGroup {

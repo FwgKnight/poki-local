@@ -913,5 +913,66 @@ class LocalSourceChecks(unittest.TestCase):
         self.assertIn('LocalLatencyPolicyTests', testing)
 
 
+    def test_turn13_ui_windows_math_and_llama_plan(self):
+        settings = (APP / 'Settings/LocalAIView.swift').read_text()
+        for expected in ('struct LocalAISettingsView', 'Context capacity', 'LocalContextSetting',
+                         'LocalAISettings.status',
+                         'struct LocalApprovalConfirmationSheet', 'Approve', 'Refuse',
+                         'struct LocalMathBlockView'):
+            self.assertIn(expected, settings)
+        models = (APP / 'Settings/LocalModels.swift').read_text()
+        self.assertIn('NavigationLink { LocalAISettingsView() }', models)
+        diag = (APP / 'Debug/AdvancedDiagnosticsView.swift').read_text()
+        for expected in ('Local AI request', 'Prompt token table', 'Context capacity and why',
+                         'Timing timeline (ms per stage)', 'Math route for the last request',
+                         'LocalMathBlockView(title: "Engine answer"', 'LocalMathBlockView(title: "Model text"'):
+            self.assertIn(expected, diag)
+        chat = (APP / 'Chat/ChatView.swift').read_text()
+        for expected in ('LocalUIFlags.confirmSheetEnabled()', 'Review action and arguments',
+                         'LocalApprovalConfirmationSheet(', 'LocalApprovalConfirmation.from('):
+            self.assertIn(expected, chat)
+        support = (APP / 'Runtime/LocalRequestDiagnostics.swift').read_text()
+        for expected in ('poki.local.ui.confirmSheet', 'poki.local.math.splitAnswer',
+                         'defaults.bool(forKey:', 'struct LocalApprovalConfirmation', 'struct LocalMathPresentation',
+                         'final class LocalRequestDiagnosticsStore', 'Engine answer:', 'Model text:',
+                         'Runs on this device only'):
+            self.assertIn(expected, support)
+        transport = (APP / 'Chat/LocalMLXChatTransport.swift').read_text()
+        for expected in ('LocalRequestDiagnosticsStore.shared.recordCapacity', 'recordPrompt(built.diagnostic)',
+                         'recordMath(LocalMathPresentation.both'):
+            self.assertIn(expected, transport)
+        chatmodel = (APP / 'Chat/ChatModel.swift').read_text()
+        self.assertIn('LocalRequestDiagnosticsStore.shared.recordMath(LocalMathPresentation.engineOnly', chatmodel)
+        backtape = (APP / 'History/BacktapeModel.swift').read_text()
+        self.assertIn('LocalRequestDiagnosticsStore.shared.recordTimeline(summary)', backtape)
+        tests = (ROOT / 'native/ios-app/PokiTests/LocalAIWiringTests.swift').read_text()
+        for name in ('LocalAIWiringTests', 'testNewUIFlagsDefaultOff', 'testFlagListShowsEveryFeatureWithDefaultOff',
+                     'testSettingsStatusAutomaticDefaultAndManualChoice',
+                     'testApprovalConfirmationShowsExactActionArgumentsAndChoices',
+                     'testMathPresentationKeepsEngineAnswerAndModelTextApart',
+                     'testDiagnosticsStoreFormatsPromptCapacityTimelineAndMath'):
+            self.assertIn(name, tests)
+        cli = (ROOT / 'windows/poki-cli/src/lib.rs').read_text()
+        self.assertIn('math_command_prints_1302_with_check_in_ios_words', cli)
+        tauri = (ROOT / 'windows/poki-app/src-tauri/src/main.rs').read_text()
+        for expected in ('fn math_answer(', 'math_engine::route', 'math_engine::answer', 'math_answer,'):
+            self.assertIn(expected, tauri)
+        plan = (ROOT / 'docs/windows-llama-cpp-linking-plan.md').read_text()
+        for expected in ('llama-cpp-2', 'llama-cpp-sys-2', 'GGML_CUDA=ON', 'GGML_VULKAN=ON',
+                         'ggml-cuda.dll', 'Poki-Portable.zip', 'Unverified without a Windows PC'):
+            self.assertIn(expected, plan)
+        portable = (ROOT / 'windows/scripts/package-portable.ps1').read_text()
+        for expected in ('runtime-dlls', 'LLAMA-BACKEND.txt', 'NOT linked'):
+            self.assertIn(expected, portable)
+        installer = (ROOT / 'windows/scripts/package-installer.ps1').read_text()
+        for expected in ('Inno Setup 6', 'WebView2', 'vc_redist.x64.exe', 'MSVC 2015-2022 x64 runtime',
+                         'MicrosoftEdgeWebView2Setup.exe'):
+            self.assertIn(expected, installer)
+        status = (ROOT / 'docs/development-status.md').read_text()
+        self.assertIn('Turn 13', status)
+        testing = (ROOT / 'docs/testing.md').read_text()
+        self.assertIn('LocalAIWiringTests', testing)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -51,6 +51,22 @@ $staging = Join-Path $root "dist/windows/portable/Poki-$Version-$Commit"
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Copy-Item $exe (Join-Path $staging "Poki.exe")
+# llama.cpp runtime DLLs: when a linked build exists, dist/windows/runtime-dlls holds the DLL set
+# produced on Windows. Copy it next to Poki.exe. Without it the package stays explicit that local
+# inference is not linked; see docs/windows-llama-cpp-linking-plan.md.
+$dllDir = Join-Path $root "dist/windows/runtime-dlls"
+if (Test-Path $dllDir) {
+    $dlls = Get-ChildItem -Path $dllDir -Filter *.dll -File
+    if ($dlls.Count -eq 0) {
+        Write-Error "dist/windows/runtime-dlls exists but contains no DLL files; no package created."
+        exit 1
+    }
+    foreach ($dll in $dlls) { Copy-Item $dll.FullName (Join-Path $staging $dll.Name) }
+    $backendStatus = "llama.cpp DLLs copied next to Poki.exe: " + (($dlls | ForEach-Object { $_.Name }) -join ", ")
+} else {
+    $backendStatus = "llama.cpp is NOT linked in this build; local inference is unavailable. See docs/windows-llama-cpp-linking-plan.md."
+}
+Set-Content -Path (Join-Path $staging "LLAMA-BACKEND.txt") -Value $backendStatus -Encoding ASCII
 Set-Content -Path (Join-Path $staging "VERSION.txt") -Value $Version -Encoding ASCII
 Set-Content -Path (Join-Path $staging "BUILD-INFO.txt") -Value @(
     "name=Poki for Windows portable",
@@ -65,7 +81,8 @@ $readme = @(
     "No model weights are included. Import or download a compatible model inside Poki.",
     "Requirements: WebView2 runtime (Windows 11 has it; the installer bootstraps it on Windows 10), MSVC 2015-2022 x64 runtime, local OCR data files, bundled SQLite. No Python, Node, Rust, server, Docker, Ollama or separate llama.cpp is needed.",
     "No cloud inference is used unless the user selects it.",
-    "Known limits: Poki.exe is built from source skeleton; check test results before use."
+    "Known limits: Poki.exe is built from source skeleton; check test results before use.",
+    "Local inference backend: $backendStatus"
 ) -join "`r`n"
 Set-Content -Path (Join-Path $staging "README.txt") -Value $readme -Encoding UTF8
 

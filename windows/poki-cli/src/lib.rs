@@ -203,6 +203,28 @@ mod tests {
     }
 
     #[test]
+    fn math_command_prints_1302_with_check_in_ios_words() {
+        let (code, output) = run(&args(&["math", "14 x 93?"]));
+        assert_eq!(code, 0, "{output}");
+        assert!(output.starts_with("1302\n"), "{output}");
+        assert!(output.contains("Working:"), "{output}");
+        assert!(output.contains("Checked: yes"), "{output}");
+        assert!(output.contains("Source: built-in math engine (no model arithmetic, no network)."), "{output}");
+        // Explicit automation stays automation, not a calculation.
+        let (code, output) = run(&args(&["math", "Open Calculator"]));
+        assert_eq!(code, 0);
+        assert!(output.contains("Automation request"), "{output}");
+        // Plain chat text is not a calculation.
+        let (code, output) = run(&args(&["math", "hello"]));
+        assert_eq!(code, 1);
+        assert!(output.contains("Not a calculation"), "{output}");
+        // Missing expression fails loudly.
+        let (code, output) = run(&args(&["math"]));
+        assert_eq!(code, 2);
+        assert!(output.contains("math needs an expression"), "{output}");
+    }
+
+    #[test]
     fn unknown_command_fails_and_help_succeeds() {
         let (code, output) = run(&args(&["infer", "hello"]));
         assert_eq!(code, 2);

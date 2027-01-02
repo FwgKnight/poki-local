@@ -21,7 +21,7 @@ if (-not $iscc) {
     }
 }
 if (-not $iscc) {
-    Write-Error "EXTERNAL_VALIDATION_PENDING: Inno Setup (ISCC.exe) is required to build Poki-Setup.exe. Install Inno Setup 6 on Windows, then run again."
+    Write-Error "EXTERNAL_VALIDATION_PENDING: Inno Setup 6 (ISCC.exe) is missing. It is required to build Poki-Setup.exe. Install Inno Setup 6 on Windows, then run again. Poki-Setup.exe installs two prerequisites: WebView2 runtime and the Microsoft Visual C++ 2015-2022 x64 runtime."
     exit 1
 }
 
@@ -44,6 +44,19 @@ if ([string]::IsNullOrWhiteSpace($Commit)) {
     $Commit = $resolved.Trim()
 }
 
+# Prerequisites the installer must install. Each must exist as a real file next to this script's
+# prerequisites folder; a missing file fails loudly instead of silently shipping an incomplete installer.
+$prereqDir = Join-Path $root "windows/prerequisites"
+$webView2 = Join-Path $prereqDir "MicrosoftEdgeWebView2Setup.exe"
+$vcRuntime = Join-Path $prereqDir "vc_redist.x64.exe"
+$missing = @()
+if (-not (Test-Path $webView2)) { $missing += "WebView2 runtime bootstrapper (MicrosoftEdgeWebView2Setup.exe) at $webView2" }
+if (-not (Test-Path $vcRuntime)) { $missing += "MSVC 2015-2022 x64 runtime (vc_redist.x64.exe) at $vcRuntime" }
+if ($missing.Count -gt 0) {
+    Write-Error ("EXTERNAL_VALIDATION_PENDING: missing installer prerequisites: " + ($missing -join "; ") + ". Poki-Setup.exe must install WebView2 runtime and the MSVC 2015-2022 x64 runtime; no installer was created.")
+    exit 1
+}
+
 $setupDir = Join-Path $root "dist/windows/setup"
 New-Item -ItemType Directory -Force -Path $setupDir | Out-Null
 $iss = @"
@@ -58,12 +71,18 @@ OutputBaseFilename=Poki-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
-; WebView2: Windows 11 includes it; Windows 10 needs the Evergreen bootstrapper bundled here.
-; MSVC 2015-2022 x64 runtime, local OCR data files and SQLite are bundled inside the payload.
+; Prerequisites installed by this installer: WebView2 runtime (Windows 11 includes it; Windows 10
+; gets the Evergreen bootstrapper below) and the Microsoft Visual C++ 2015-2022 x64 runtime.
+; Local OCR data files and SQLite travel with the payload. Missing prerequisite files fail the
+; packaging script before this file is written.
 [Files]
 Source: "$root\dist\windows\portable\Poki-$Version-$Commit\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "$webView2"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "$vcRuntime"; DestDir: "{tmp}"; Flags: deleteafterinstall
 [Run]
 Filename: "{app}\Poki.exe"; Description: "Start Poki"; Flags: nowait postinstall skipifsilent
+Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing WebView2 runtime"; Flags: waituntilterminated runhidden
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ 2015-2022 x64 runtime"; Flags: waituntilterminated runhidden
 "@
 $issPath = Join-Path $setupDir "Poki.iss"
 Set-Content -Path $issPath -Value $iss -Encoding UTF8

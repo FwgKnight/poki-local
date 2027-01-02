@@ -626,7 +626,9 @@ final class BacktapeModel {
         defer {
             guard let timeline else { return }
             timeline.mark(.generationEnd)
-            AppLog.shared.localEvent("MLX timeline: \(timeline.summary().line)")
+            let summary = timeline.summary()
+            LocalRequestDiagnosticsStore.shared.recordTimeline(summary)
+            AppLog.shared.localEvent("MLX timeline: \(summary.line)")
         }
         let monitor = Task { @MainActor in
             var samples = 0

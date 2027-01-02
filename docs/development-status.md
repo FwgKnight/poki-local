@@ -159,3 +159,36 @@ Tests: `LocalLatencyPolicyTests` (Swift, not compiled here) covers default-off f
 rules and fake-clock idle timer, KV prefix mismatch fallback and key changes, template cache
 keying and eviction, warmup off/on decision, and cold/warm/warm2 report text. Structural checks
 added to `scripts/check-local-inference-source.py`.
+
+
+## Turn 13: local UI wiring, Windows math command and llama.cpp plan (source only)
+
+Status: `IMPLEMENTED_UNVERIFIED` for Swift and Tauri; Rust CLI/core math tests run on Linux only.
+Run `53307500849` was still in progress, so JOB 1 (approved workflow filter + build) was skipped.
+
+Local UI (all new flags default off):
+- Settings › Models › Local now links to `Local AI` (`Settings/LocalAIView.swift`): context capacity
+  picker (Automatic default plus 4,096 / 8,192 / 16,384 / 32,768 and Custom), chosen capacity and
+  reason, model storage used, feature flag list with on/off state, and the line "Runs on this device
+  only. Nothing you type is sent to a network."
+- Chat pending approval shows a "Review action and arguments" button only when
+  `poki.local.ui.confirmSheet` is on; it opens `LocalApprovalConfirmationSheet` with the exact
+  action, app, arguments text and Approve / Refuse. Off by default, so the old approval card is
+  unchanged.
+- Advanced Diagnostics has a new "Local AI request" section: prompt token table, context capacity
+  and why, timing timeline with each stage in ms, and the last math route. Engine answer and model
+  text are shown in separate labelled blocks when both exist.
+- `poki.local.math.splitAnswer` (default off) records both blocks from the internal math tool path.
+- `LocalRequestDiagnosticsStore` keeps metadata in memory only; no new network use.
+
+Windows:
+- Tauri command `math_answer(expression)` uses `poki_core::math_engine::route` and `answer`, same
+  words as iOS. Empty expression, automation and non-math text return explicit errors.
+- `poki-cli math "14 x 93?"` already called the engine; a new CLI test locks the output `1302`,
+  `Checked: yes` and the shared Source line. Tauri shell is NOT_BUILT on Linux.
+- `docs/windows-llama-cpp-linking-plan.md` gives the crate, CPU/CUDA/Vulkan features, build flags,
+  DLL placement in `Poki-Portable.zip`, and unverified items. No linked build is claimed.
+- `package-portable.ps1` copies `dist/windows/runtime-dlls/*.dll` when present and writes
+  `LLAMA-BACKEND.txt`; `package-installer.ps1` fails loudly when Inno Setup 6, the WebView2
+  bootstrapper or the MSVC x64 runtime file is missing, and its Inno Setup script names and
+  installs WebView2 and the MSVC 2015-2022 x64 runtime.

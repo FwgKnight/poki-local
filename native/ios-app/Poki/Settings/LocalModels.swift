@@ -17,6 +17,19 @@ struct LocalProviderDetail: View {
                 LabeledContent("Connection", value: AppLocalization.text("On This iPhone"))
             }
 
+            Section {
+                NavigationLink { LocalAISettingsView() } label: {
+                    Label("Local AI", systemImage: "cpu")
+                }
+                .accessibilityIdentifier("models.local.ai")
+            } header: {
+                Group { Text("Local AI") }.settingsHeader()
+            } footer: {
+                Group {
+                    Text("Runs on this device only. Nothing you type is sent to a network.")
+                }.settingsFooter()
+            }
+
             if LocalModels.recommends {
                 Section { LocalRecommendation() }
             }

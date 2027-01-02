@@ -1070,6 +1070,7 @@ final class ChatModel {
         let replyID = UUID()
         markDelivered(prepared.you.id)
         let text = LocalMathRouter.answer(for: result)
+        LocalRequestDiagnosticsStore.shared.recordMath(LocalMathPresentation.engineOnly(expression: LocalInferencePolicy.plainRequest(prepared.text), result: result))
         if let index = entries.firstIndex(where: { $0.id == replyID }) { entries[index].kind = .poki(text) }
         else { add(.poki(text)) }
         AppLog.shared.localEvent("Local math route: kind=\(result.kind.rawValue), exact=\(result.exact), verified=\(result.verified), model_calls=0, tools=0")

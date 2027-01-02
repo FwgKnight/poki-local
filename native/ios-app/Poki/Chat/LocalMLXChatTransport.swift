@@ -294,6 +294,7 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
         guard request.url?.host == "poki-local.invalid", request.httpMethod == "POST",
               let body = request.httpBody else { throw Failure.invalidRequest }
         let plan = await MainActor.run { BacktapeModel.shared.currentContextPlan() }
+        await MainActor.run { LocalRequestDiagnosticsStore.shared.recordCapacity(plan) }
         let builder = LocalPromptBuilder(budget: plan.limits.maxInputTokens) { input in
             await BacktapeModel.shared.countTemplatedTokens(instructions: input.instructions, prompt: input.prompt)
         }
@@ -306,7 +307,10 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
             await MainActor.run { AppLog.shared.trace("Local route: request invalid or over the local token budget; no inference started") }
             throw Failure.inferenceStopped((error as? LocalPromptFailure)?.message ?? Failure.invalidRequest.localizedDescription)
         }
-        await MainActor.run { AppLog.shared.localEvent(built.diagnostic.metadataLine) }
+        await MainActor.run {
+            LocalRequestDiagnosticsStore.shared.recordPrompt(built.diagnostic)
+            AppLog.shared.localEvent(built.diagnostic.metadataLine)
+        }
         let prompt = built.prompt
         let tools = Set(built.toolNames)
         let responseInstructions = built.instructions
@@ -361,15 +365,26 @@ struct LocalMLXChatTransport: ProviderHTTPClient {
                           let expression = object["expression"] as? String, !expression.isEmpty else { throw Failure.invalidReply }
                     mathSteps += 1
                     let result = LocalMathTool.execute(expression: expression)
+                    await MainActor.run {
+                        LocalRequestDiagnosticsStore.shared.recordMath(LocalMathPresentation.both(expression: expression, resultText: result, modelText: ""))
+                    }
                     guard let next = LocalMathTool.appendingResult(result, expression: expression, to: currentPrompt) else { throw Failure.invalidReply }
                     currentPrompt = next
-                    await MainActor.run { AppLog.shared.trace("Local route: internal math tool step \(mathSteps) (engine, no dispatch)") }
+                    await MainActor.run {
+                        AppLog.shared.trace("Local route: internal math tool step \(mathSteps) (engine, no dispatch)")
+                    }
                     continue
                 }
                 if LocalMathTool.mathCall(in: answer) != nil { throw Failure.invalidReply }
                 let bytes = try Self.response(answer, allowed: tools, model: LocalChatRoute.modelID(choice), schemas: schemas)
                 let isTool = String(decoding: bytes, as: UTF8.self).contains("\"finish_reason\":\"tool_calls\"")
                 if initialTool && !isTool { throw Failure.toolRequired }
+                if mathSteps > 0, await MainActor.run(body: { LocalUIFlags.mathSplitAnswerEnabled() }) {
+                    let modelText = String(decoding: bytes, as: UTF8.self)
+                    let engine = await MainActor.run { LocalRequestDiagnosticsStore.shared.math?.engineAnswer ?? "Engine result was added to the model prompt." }
+                    let presentation = LocalMathPresentation.both(expression: "internal math tool", resultText: engine, modelText: modelText)
+                    await MainActor.run { LocalRequestDiagnosticsStore.shared.recordMath(presentation) }
+                }
                 output = bytes
                 break
             } catch {

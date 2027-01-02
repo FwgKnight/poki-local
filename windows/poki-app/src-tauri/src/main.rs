@@ -8,6 +8,7 @@ use poki_core::catalog::BUILTIN_CATALOG;
 use poki_core::settings_file::SettingsFile;
 use poki_core::store::FileModelStore;
 use poki_core::traits::ModelStore;
+use poki_core::math_engine::{self, MathRoute};
 use poki_core::ContextProfile;
 use poki_inference::{InferenceProvider, ModelDescriptor, ModelFormat, WindowsCpuProvider};
 use std::path::Path;
@@ -69,6 +70,37 @@ struct DiagnosticsResponse {
     installed_bytes: u64,
     settings: Option<SettingsView>,
     settings_error: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct MathResponse {
+    route: String,
+    answer: String,
+    exact: Option<String>,
+    decimal: Option<String>,
+    verified: Option<bool>,
+    kind: Option<String>,
+}
+
+/// Offline math route, same words as iOS LocalMathRouter.answer and poki-cli math.
+/// Never calls a model or a network.
+#[tauri::command]
+fn math_answer(expression: String) -> Result<MathResponse, String> {
+    if expression.trim().is_empty() {
+        return Err("Enter a calculation first.".to_string());
+    }
+    match math_engine::route(&expression) {
+        MathRoute::Math(result) => Ok(MathResponse {
+            route: "math".to_string(),
+            answer: math_engine::answer(&result),
+            exact: Some(result.exact_value.clone()),
+            decimal: Some(result.decimal_value.clone()),
+            verified: Some(result.verified),
+            kind: Some(result.kind.clone()),
+        }),
+        MathRoute::Automation => Err("Automation request: not a calculation; the app should use the automation route.".to_string()),
+        MathRoute::Chat => Err("Not a calculation.".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -193,6 +225,7 @@ fn main() {
             list_models,
             chat_send,
             diagnostics,
+            math_answer,
             get_settings,
             save_settings
         ])
